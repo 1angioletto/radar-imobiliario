@@ -36,7 +36,10 @@ WITH base AS (
   SELECT
     id_imovel,
     titulo,
-    descricao,
+    -- coletas antigas gravaram o menu/banner da OLX como descrição; o menu
+    -- contém "Aluguel" e derrubava o anúncio no filtro de aluguel do app
+    IF(REGEXP_CONTAINS(LOWER(descricao), r'ir para o menu principal|ir para o conte|cons[oó]rcio f[aá]cil'),
+       NULL, descricao) AS descricao,
     LOWER(TRIM(tipo_imovel)) AS tipo_imovel,
     finalidade,
     preco_anunciado,

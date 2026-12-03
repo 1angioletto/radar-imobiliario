@@ -7,9 +7,11 @@ FROM node:22-alpine AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# URL da API: vem do .env.production; o build-arg (docker compose) sobrescreve.
+# Não usar ENV aqui — uma variável vazia teria prioridade sobre o .env.production.
 ARG NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
-RUN npm run build
+RUN if [ -n "$NEXT_PUBLIC_API_URL" ]; then echo "NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL" > .env.production.local; fi \
+    && npm run build
 
 FROM node:22-alpine AS runner
 WORKDIR /app
