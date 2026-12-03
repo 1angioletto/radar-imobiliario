@@ -1,0 +1,52 @@
+import type {
+  BairroAgg, Facets, Filtros, ImovelDetalhe, Ordenacao, PaginaImoveis, PontoMapa, RespostaIA, Stats,
+} from "@/types";
+
+const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+function qs(filtros: Filtros, extra: Record<string, string | number | undefined> = {}): string {
+  const p = new URLSearchParams();
+  filtros.cidades.forEach((v) => p.append("cidades", v));
+  filtros.bairros.forEach((v) => p.append("bairros", v));
+  filtros.tipos.forEach((v) => p.append("tipos", v));
+  filtros.classificacoes.forEach((v) => p.append("classificacoes", v));
+  if (filtros.scoreMin > 0) p.set("score_min", String(filtros.scoreMin));
+  if (filtros.descontoMin > 0) p.set("desconto_min", String(filtros.descontoMin));
+  Object.entries(extra).forEach(([k, v]) => {
+    if (v !== "" && v != null) p.set(k, String(v));
+  });
+  return p.toString();
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API}${path}`, init);
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail ?? `Erro ${res.status} ao consultar a API`);
+  }
+  return res.json();
+}
+
+export const api = {
+  imoveis: (filtros: Filtros, o: { page?: number; pageSize?: number; ordenar?: Ordenacao; busca?: string } = {}) =>
+    req<PaginaImoveis>(
+      `/api/imoveis?${qs(filtros, { page: o.page ?? 1, page_size: o.pageSize ?? 12, ordenar: o.ordenar ?? "score", busca: o.busca })}`,
+    ),
+  imovel: (id: string) => req<ImovelDetalhe>(`/api/imoveis/${encodeURIComponent(id)}`),
+  facets: () => req<Facets>("/api/imoveis/facets"),
+  mapa: (filtros: Filtros) => req<PontoMapa[]>(`/api/imoveis/mapa?${qs(filtros)}`),
+  stats: (filtros: Filtros) => req<Stats>(`/api/stats?${qs(filtros)}`),
+  bairros: (filtros: Filtros) => req<BairroAgg[]>(`/api/bairros?${qs(filtros)}`),
+  perguntarIA: (pergunta: string, filtros: Filtros) =>
+    req<RespostaIA>("/api/ia", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pergunta,
+        filtros: {
+          cidades: filtros.cidades, bairros: filtros.bairros, tipos: filtros.tipos,
+          classificacoes: filtros.classificacoes, score_min: filtros.scoreMin, desconto_min: filtros.descontoMin,
+        },
+      }),
+    }),
+};

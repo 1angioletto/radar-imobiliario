@@ -1,0 +1,21 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8080"
+    environment:
+      RADAR_CORS_ORIGINS: http://localhost:3000
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/sa.json
+    volumes:
+      # aponte para sua service account local (não versionar!)
+      - ${GOOGLE_APPLICATION_CREDENTIALS:-./sa.json}:/secrets/sa.json:ro
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend

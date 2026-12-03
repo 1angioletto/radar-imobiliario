@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ─── Tokens ────────────────────────────────────────────────────────────── */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f1f3f6;
+  --surface-3: #e8ebf0;
+  --border: #e3e6eb;
+  --text: #0e1726;
+  --muted: #667085;
+  --brand: #059669;
+  --brand-strong: #047857;
+  --brand-soft: #ecfdf5;
+  --accent: #f59e0b;
+  --forte: #059669;
+  --media: #d97706;
+  --fraca: #64748b;
+  --sem: #a0a9b8;
+  --danger: #dc2626;
+  --ring: rgb(5 150 105 / 0.35);
+  --shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 4px 16px rgb(16 24 40 / 0.05);
+}
+
+.dark {
+  --bg: #0b0f14;
+  --surface: #121821;
+  --surface-2: #18202b;
+  --surface-3: #212b38;
+  --border: #243040;
+  --text: #e6ebf2;
+  --muted: #8b97a8;
+  --brand: #34d399;
+  --brand-strong: #10b981;
+  --brand-soft: rgb(16 185 129 / 0.12);
+  --accent: #fbbf24;
+  --forte: #34d399;
+  --media: #fbbf24;
+  --fraca: #94a3b8;
+  --sem: #5b6777;
+  --danger: #f87171;
+  --ring: rgb(52 211 153 / 0.35);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.25);
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-accent: var(--accent);
+  --color-forte: var(--forte);
+  --color-media: var(--media);
+  --color-fraca: var(--fraca);
+  --color-sem: var(--sem);
+  --color-danger: var(--danger);
+  --shadow-card: var(--shadow);
+}
+
+@layer base {
+  html { color-scheme: light; }
+  html.dark { color-scheme: dark; }
+  body {
+    @apply bg-bg text-text antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  * { @apply border-border; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+}
+
+@utility tabular { font-variant-numeric: tabular-nums; }
+
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 999px; }
+
+/* MapLibre popups no tema */
+.maplibregl-popup-content {
+  background: var(--surface) !important;
+  color: var(--text);
+  border-radius: 12px !important;
+  box-shadow: var(--shadow) !important;
+  padding: 0 !important;
+}
+.maplibregl-popup-tip { border-top-color: var(--surface) !important; border-bottom-color: var(--surface) !important; }

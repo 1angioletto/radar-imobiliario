@@ -1,11 +1,24 @@
+# Ambiente / segredos
 .env
-*.json
-__pycache__/
+.env.local
+.streamlit/secrets.toml
+sa.json
+service-account*.json
+*credentials*.json
+
+# Python
 venv/
 .venv/
-.streamlit/secrets.toml
-*:Zone.Identifier
+__pycache__/
+*.pyc
+.pytest_cache/
 
+# Node
+node_modules/
+.next/
+out/
+
+# Dados e saídas de pipeline
 *.csv
 *.xlsx
 *.parquet
@@ -13,3 +26,11 @@ output/
 pipelines/coletores/output/
 logs/
 html_debug/
+
+# Sistema
+*:Zone.Identifier
+.DS_Store
+Thumbs.db
+
+# Saídas de debug do scraper (HTML/screenshots de páginas)
+debug/

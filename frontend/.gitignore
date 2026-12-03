@@ -1,0 +1,9 @@
+node_modules/
+.next/
+out/
+.env*.local
+.env
+next-env.d.ts
+*.tsbuildinfo
+# gerado no postinstall (worker do MapLibre)
+public/maplibre-gl-worker.mjs
