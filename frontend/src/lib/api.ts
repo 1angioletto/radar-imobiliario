@@ -13,6 +13,51 @@ export interface Conta {
   cidades: string[];
   validade: string | null;
   vencida: boolean;
+  papel: "cliente" | "admin";
+}
+
+export type Situacao = "teste" | "ativo" | "vencendo" | "vencido" | "desativado";
+
+export interface UsuarioAdmin {
+  uid: string;
+  email: string | null;
+  plano: string | null;
+  plano_id: string | null;
+  modulos: string[];
+  cidades: string[];
+  validade: string | null;
+  ativo: boolean;
+  papel: "cliente" | "admin";
+  criado_em: string | null;
+  ultimo_acesso: string | null;
+  situacao: Situacao;
+}
+
+export interface PlanoCatalogo {
+  id: string;
+  nome: string;
+  modulos: string[];
+  max_cidades: number;
+  dias: number;
+  preco_centavos: number;
+  descricao: string;
+  ativo: boolean;
+  ordem: number;
+}
+
+export interface Convite {
+  email: string;
+  plano: string;
+  modulos: string[];
+  cidades: string[];
+  validade: string | null;
+  criado_em?: string;
+}
+
+export interface ResumoAdmin {
+  usuarios: number;
+  por_situacao: Partial<Record<Situacao, number>>;
+  convites: number;
 }
 
 /** Erro da API com o status HTTP (401 sem login, 402 plano vencido, 403 fora do plano). */
@@ -49,6 +94,28 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return res.json();
 }
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export const admin = {
+  resumo: () => req<ResumoAdmin>("/api/admin/resumo"),
+  usuarios: (busca = "") => req<UsuarioAdmin[]>(`/api/admin/usuarios?busca=${encodeURIComponent(busca)}`),
+  editarUsuario: (uid: string, dados: Record<string, unknown>) =>
+    req<UsuarioAdmin>(`/api/admin/usuarios/${uid}`, json("PATCH", dados)),
+  aplicarPlano: (uid: string, plano_id: string, cidades: string[], dias?: number) =>
+    req<UsuarioAdmin>(`/api/admin/usuarios/${uid}/plano`, json("POST", { plano_id, cidades, dias })),
+  convites: () => req<Convite[]>("/api/admin/convites"),
+  convidar: (email: string, plano_id: string, cidades: string[], dias?: number) =>
+    req<{ destino: "conta" | "convite" }>("/api/admin/convites", json("POST", { email, plano_id, cidades, dias })),
+  removerConvite: (email: string) => req(`/api/admin/convites/${encodeURIComponent(email)}`, { method: "DELETE" }),
+  planos: () => req<PlanoCatalogo[]>("/api/admin/planos"),
+  salvarPlano: (p: PlanoCatalogo) => req<PlanoCatalogo>(`/api/admin/planos/${p.id}`, json("PUT", p)),
+  cidades: () => req<string[]>("/api/admin/cidades"),
+};
 
 export const api = {
   conta: () => req<Conta>("/api/conta"),

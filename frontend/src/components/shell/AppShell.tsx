@@ -43,7 +43,7 @@ function useHrefComFiltros() {
   };
 }
 
-function TemaToggle() {
+export function TemaToggle() {
   const { resolvedTheme, setTheme } = useTheme();
   const [montado, setMontado] = useState(false);
   useEffect(() => setMontado(true), []);

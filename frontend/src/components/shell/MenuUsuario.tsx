@@ -1,7 +1,8 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { LogOut } from "lucide-react";
+import { LogOut, ShieldCheck } from "lucide-react";
+import Link from "next/link";
 import { useConta, useSessao } from "@/lib/auth";
 import { MODULOS } from "@/lib/modulos";
 import type { Modulo } from "@/types";
@@ -45,6 +46,14 @@ export default function MenuUsuario() {
                 </p>
               )}
             </div>
+          )}
+          {conta?.papel === "admin" && (
+            <Link
+              href="/admin"
+              className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-surface-2 text-sm font-medium hover:bg-surface-3"
+            >
+              <ShieldCheck size={15} /> Administração
+            </Link>
           )}
           <button
             onClick={sair}

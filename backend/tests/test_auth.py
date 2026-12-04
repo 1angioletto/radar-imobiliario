@@ -62,3 +62,43 @@ def test_api_recusa_modulo_e_token_invalido(cliente, monkeypatch):
     monkeypatch.setattr(get_settings(), "auth_obrigatorio", True)
     monkeypatch.setattr(auth, "_certificados", lambda: {})
     assert cliente.get("/api/stats", headers={"Authorization": "Bearer lixo"}).status_code == 401
+
+
+# ─── Painel de administração ─────────────────────────────────────────────────
+def test_admin_exige_papel(cliente, monkeypatch):
+    monkeypatch.setattr(auth, "validar_token", lambda t: {"sub": "u1", "email": "a@b.com"})
+    monkeypatch.setattr(auth, "carregar_conta", lambda uid, email: _conta())
+    h = {"Authorization": "Bearer x"}
+    assert cliente.get("/api/admin/usuarios", headers=h).status_code == 403
+    assert cliente.get("/api/admin/resumo").status_code == 401
+
+    from app.services import contas
+    monkeypatch.setattr(auth, "carregar_conta", lambda uid, email: _conta(papel="admin", uid="adm"))
+    monkeypatch.setattr(contas, "listar_usuarios", lambda busca="": [{"uid": "u9", "email": "c@d.com"}])
+    assert cliente.get("/api/admin/usuarios", headers=h).json() == [{"uid": "u9", "email": "c@d.com"}]
+    # admin não pode tirar o próprio acesso
+    r = cliente.patch("/api/admin/usuarios/adm", json={"papel": "cliente"}, headers=h)
+    assert r.status_code == 422
+
+
+def test_plano_do_catalogo_valida_cidades(monkeypatch):
+    from app.services import contas
+
+    monkeypatch.setattr(contas, "obter_plano", lambda pid: {"id": pid, **contas.PLANOS_PADRAO[pid]})
+    d = contas.dados_de_plano("imobiliaria", ["Boituva", "Sorocaba"])
+    assert d["modulos"] == ["venda", "aluguel"] and d["cidades"] == ["Boituva", "Sorocaba"] and d["plano_id"] == "imobiliaria"
+    with pytest.raises(ValueError):
+        contas.dados_de_plano("venda", ["Boituva", "Sorocaba"])   # limite de 1 cidade
+    with pytest.raises(ValueError):
+        contas.dados_de_plano("venda", [])                         # precisa escolher a cidade
+    assert contas.dados_de_plano("investidor", ["Boituva"])["cidades"] == []  # todas
+
+
+def test_situacao_da_conta():
+    from app.services import contas
+    hoje = date.today()
+    assert contas.situacao({"ativo": False}) == "desativado"
+    assert contas.situacao({"validade": (hoje - timedelta(days=1)).isoformat()}) == "vencido"
+    assert contas.situacao({"plano": "Teste grátis", "validade": (hoje + timedelta(days=3)).isoformat()}) == "teste"
+    assert contas.situacao({"plano": "Venda", "plano_id": "venda", "validade": (hoje + timedelta(days=3)).isoformat()}) == "vencendo"
+    assert contas.situacao({"plano": "Admin", "validade": None}) == "ativo"

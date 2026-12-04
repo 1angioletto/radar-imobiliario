@@ -15,4 +15,5 @@ def minha_conta(conta: Conta = Depends(conta_atual)):
         "cidades": conta.cidades,
         "validade": conta.validade.isoformat() if conta.validade else None,
         "vencida": conta.vencida,
+        "papel": conta.papel,
     }

@@ -47,13 +47,14 @@ class Conta(BaseModel):
     cidades: list[str] = Field(default_factory=list)  # vazio = todas
     validade: Optional[date] = None  # None = sem vencimento
     ativo: bool = True
+    papel: str = "cliente"  # "admin" acessa o painel /admin
 
     @property
     def vencida(self) -> bool:
         return self.validade is not None and self.validade < date.today()
 
 
-CONTA_LIVRE = Conta(uid="dev", email=None, plano="Desenvolvimento", modulos=list(MODULOS))
+CONTA_LIVRE = Conta(uid="dev", email=None, plano="Desenvolvimento", modulos=list(MODULOS), papel="admin")
 
 
 # ─── Token ───────────────────────────────────────────────────────────────────
@@ -96,7 +97,8 @@ def _para_conta(uid: str, dados: dict) -> Conta:
         validade = validade.date()
     elif isinstance(validade, str):
         validade = date.fromisoformat(validade)
-    return Conta(uid=uid, **{**dados, "validade": validade})
+    campos = set(Conta.model_fields)
+    return Conta(uid=uid, **{k: v for k, v in {**dados, "validade": validade}.items() if k in campos})
 
 
 def carregar_conta(uid: str, email: Optional[str]) -> Conta:
@@ -144,6 +146,12 @@ def exigir_plano_valido(conta: Conta = Depends(conta_atual)) -> Conta:
             status_code=402,
             detail=f"Seu plano ({conta.plano}) venceu em {conta.validade:%d/%m/%Y}. Renove para continuar.",
         )
+    return conta
+
+
+def exigir_admin(conta: Conta = Depends(conta_atual)) -> Conta:
+    if conta.papel != "admin":
+        raise HTTPException(status_code=403, detail="Acesso restrito à administração.")
     return conta
 
 
