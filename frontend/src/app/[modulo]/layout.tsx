@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import AppShell from "@/components/shell/AppShell";
 import Protegido from "@/components/shell/Protegido";
 
@@ -13,9 +14,12 @@ export default async function LayoutModulo({
 }: { children: React.ReactNode; params: Promise<{ modulo: string }> }) {
   const { modulo } = await params;
   if (modulo !== "venda" && modulo !== "aluguel") notFound();
+  // Suspense: o Protegido lê a URL (useSearchParams) — exigido no build de produção
   return (
-    <Protegido>
-      <AppShell>{children}</AppShell>
-    </Protegido>
+    <Suspense>
+      <Protegido>
+        <AppShell>{children}</AppShell>
+      </Protegido>
+    </Suspense>
   );
 }
