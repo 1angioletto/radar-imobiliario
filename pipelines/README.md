@@ -78,13 +78,15 @@ Roda sozinha todo dia às **03:00 (Brasília)**, sem depender de nenhum PC:
 
 ```
 Cloud Scheduler (radar-coleta-diaria, 0 3 * * *)
-  → Cloud Run Job radar-coleta (Chromium headless, 2 vCPU / 4 GiB, até 3 h)
+  → Cloud Run Job radar-coleta (Chromium headless, 2 vCPU / 4 GiB, até 5 h)
       → baixa o estado de gs://real-estate-raw-dev/estado/ (*_historico.csv)
       → para cada alvo de RADAR_TIPOS_ATIVOS: coletar → subir (BigQuery) → salva estado
       → rematerializa tb_oportunidades_web
 ```
 
 - Alvos: `casas, terrenos, apartamentos, casas_aluguel, apartamentos_aluguel`.
+- `RADAR_MAX_DETALHES=300` no job: até 300 anúncios por alvo têm a página aberta
+  por dia (descrição, coordenadas, CEP); novos primeiro, depois os sem coordenadas.
 - Um alvo com falha não derruba os outros; o job termina com erro e o log diz qual.
 - Página que volta vazia é tentada de novo (3×). Cidade que volta com menos de
   60% do estoque anterior é tratada como incompleta: **nada é marcado como
