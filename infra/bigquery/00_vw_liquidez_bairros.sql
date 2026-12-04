@@ -41,6 +41,8 @@ WITH base AS (
        NULL, NULLIF(TRIM(bairro), '')) AS bairro,
     IFNULL(ativo, TRUE) AS ativo,
     COALESCE(data_publicacao, data_primeira_captura, data_coleta) AS data_entrada,
+    data_publicacao,
+    data_primeira_captura,
     data_ultima_captura,
     -- detecção da saída: quando a coleta percebeu que o anúncio sumiu
     CAST(IFNULL(data_ultima_execucao, CAST(data_ultima_captura AS DATETIME)) AS DATE) AS data_deteccao,
@@ -85,7 +87,10 @@ eventos AS (
     m.data_ref,
     NOT b.ativo AND ca.chave IS NULL AS saiu,
     DATE_DIFF(m.data_ref, b.data_entrada, DAY) AS idade_dias,
-    DATE_DIFF(b.data_ultima_captura, b.data_entrada, DAY) AS dias_ate_sair,
+    -- sem data de publicação e visto uma única vez, o tempo até sair é
+    -- desconhecido (não zero)
+    IF(b.data_publicacao IS NULL AND b.data_primeira_captura = b.data_ultima_captura,
+       NULL, DATE_DIFF(b.data_ultima_captura, b.data_entrada, DAY)) AS dias_ate_sair,
     b.data_deteccao >= DATE_SUB(m.data_ref, INTERVAL 90 DAY) AS na_janela
   FROM base b
   JOIN mercado m USING (finalidade, cidade, tipo_imovel)
