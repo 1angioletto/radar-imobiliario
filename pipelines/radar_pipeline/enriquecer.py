@@ -107,7 +107,9 @@ def enriquecer(
             # headless "novo" (Chrome completo, sem janela): bem menos detectável
             # que o headless-shell antigo; dispensa Xvfb no container
             channel="chromium" if headless else None,
-            args=["--disable-blink-features=AutomationControlled", "--disable-dev-shm-usage", "--no-sandbox"],
+            args=["--disable-blink-features=AutomationControlled", "--disable-dev-shm-usage", "--no-sandbox",
+                # container sem GPU: o headless novo tentava usá-la e a aba travava
+                "--disable-gpu"],
         )
         context = browser.new_context(
             user_agent=(

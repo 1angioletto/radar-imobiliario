@@ -60,9 +60,5 @@ export const MODULOS: Record<Modulo, ConfigModulo> = {
 
 export const LISTA_MODULOS = Object.values(MODULOS);
 
-/**
- * Módulos liberados para o usuário. Hoje: todos (ainda sem login).
- * Com autenticação, isso passa a vir da assinatura (e o backend também
- * filtra pelo plano — esconder no frontend não protege dado).
- */
-export const MODULOS_LIBERADOS: Modulo[] = ["venda", "aluguel"];
+// Módulos liberados vêm da conta do usuário (useConta → /api/conta); o backend
+// também recusa módulo fora do plano — esconder no frontend não protege dado.

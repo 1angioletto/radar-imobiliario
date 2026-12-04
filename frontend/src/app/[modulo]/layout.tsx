@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import AppShell from "@/components/shell/AppShell";
+import Protegido from "@/components/shell/Protegido";
 
 export function generateStaticParams() {
   return [{ modulo: "venda" }, { modulo: "aluguel" }];
@@ -11,5 +13,9 @@ export default async function LayoutModulo({
 }: { children: React.ReactNode; params: Promise<{ modulo: string }> }) {
   const { modulo } = await params;
   if (modulo !== "venda" && modulo !== "aluguel") notFound();
-  return children;
+  return (
+    <Protegido>
+      <AppShell>{children}</AppShell>
+    </Protegido>
+  );
 }

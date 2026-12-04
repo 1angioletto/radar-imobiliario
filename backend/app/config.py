@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     cache_ttl_seconds: int = 3600
     max_page_size: int = 60
     warmup_habilitado: bool = True
+    # Login obrigatório nos endpoints de dados (False só para dev/testes)
+    auth_obrigatorio: bool = True
 
     @property
     def modo_local(self) -> bool:

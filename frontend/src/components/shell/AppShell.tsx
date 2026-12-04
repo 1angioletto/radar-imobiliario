@@ -9,8 +9,11 @@ import { Suspense, useEffect, useState } from "react";
 import FilterBar from "@/components/filtros/FilterBar";
 import PropertyDrawer from "@/components/imovel/PropertyDrawer";
 import { cn } from "@/lib/cn";
+import { useConta } from "@/lib/auth";
 import { useModulo } from "@/lib/filtros";
-import { LISTA_MODULOS, MODULOS_LIBERADOS } from "@/lib/modulos";
+import { LISTA_MODULOS } from "@/lib/modulos";
+import Bloqueio from "./Bloqueio";
+import MenuUsuario from "./MenuUsuario";
 
 // hrefs relativos ao módulo atual (/venda/..., /aluguel/...)
 const NAV = [
@@ -60,10 +63,11 @@ function SeletorModulo() {
   const modulo = useModulo();
   const sub = useSubpagina();
   const comFiltros = useHrefComFiltros();
+  const { data: conta } = useConta();
   return (
     <div className="flex shrink-0 rounded-full border bg-surface p-0.5" role="tablist" aria-label="Módulo">
       {LISTA_MODULOS.map(({ id, rotulo, Icone }) => {
-        const liberado = MODULOS_LIBERADOS.includes(id);
+        const liberado = !conta || conta.modulos.includes(id);
         const ativo = id === modulo;
         return (
           <Link
@@ -142,6 +146,16 @@ function Nav() {
   );
 }
 
+/** Mostra os dados só se o módulo está no plano e o plano está válido. */
+function ConteudoLiberado({ children }: { children: React.ReactNode }) {
+  const modulo = useModulo();
+  const { data: conta } = useConta();
+  if (conta && (conta.vencida || !conta.modulos.includes(modulo))) {
+    return <Bloqueio conta={conta} modulo={modulo} />;
+  }
+  return children;
+}
+
 export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <Suspense>
@@ -154,9 +168,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <FilterBar />
             </div>
             <TemaToggle />
+            <MenuUsuario />
           </div>
         </div>
-        <main className="mx-auto max-w-[1400px] px-4 pt-6 pb-24 sm:px-6 lg:pb-10">{children}</main>
+        <main className="mx-auto max-w-[1400px] px-4 pt-6 pb-24 sm:px-6 lg:pb-10">
+          <ConteudoLiberado>{children}</ConteudoLiberado>
+        </main>
       </div>
       <PropertyDrawer />
     </Suspense>

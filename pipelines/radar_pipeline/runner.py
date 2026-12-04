@@ -131,7 +131,7 @@ def _coletar_por_listagem(portal, page, cidade: dict, tipo: str, max_pages: int)
     return linhas
 
 
-def _enriquecer_novos(portal, page, linhas: list[dict], conhecidos: set[str], cidades: list[dict], tipo: str) -> int:
+def _enriquecer_novos(portal, page, linhas: list[dict], conhecidos: set[str], cidades: list[dict], tipo: str, nova_aba=None) -> int:
     """Abre a página do anúncio para buscar descrição, coordenadas e CEP.
 
     Prioridade: anúncios novos; com a sobra do limite, anúncios já conhecidos
@@ -157,12 +157,22 @@ def _enriquecer_novos(portal, page, linhas: list[dict], conhecidos: set[str], ci
     )
     desc_ok = coord_ok = 0
     for i, linha in enumerate(alvos, start=1):
+        # aba nova a cada 100 anúncios (memória do Chromium no container)
+        if nova_aba and i > 1 and i % 100 == 1:
+            page.close()
+            page = nova_aba()
         try:
             detalhe = portal.extrair_detalhe(
                 page, linha["url_anuncio"], por_nome.get(linha["cidade"], cidades[0]), tipo
             )
         except Exception as e:  # noqa: BLE001
             print(f"  [{i}/{len(alvos)}] erro: {e}")
+            if nova_aba and "crash" in str(e).lower():
+                try:
+                    page.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                page = nova_aba()
             continue
         if not detalhe:
             continue
@@ -303,6 +313,8 @@ def coletar(
                 "--disable-blink-features=AutomationControlled",
                 "--disable-dev-shm-usage",
                 "--no-sandbox",
+                # container sem GPU: o headless novo tentava usá-la e a aba travava
+                "--disable-gpu",
             ],
         )
         context = browser.new_context(
@@ -316,8 +328,12 @@ def coletar(
         if modo == "listagem":
             # Os dados vêm no HTML; imagens/fontes/vídeos só gastam banda e tempo.
             context.route("**/*", _bloquear_recursos_pesados)
-        page = context.new_page()
-        page.set_default_timeout(30000)
+        def nova_aba():
+            aba = context.new_page()
+            aba.set_default_timeout(30000)
+            return aba
+
+        page = nova_aba()
 
         for cidade in cidades:
             print("\n" + "#" * 78)
@@ -325,12 +341,29 @@ def coletar(
             print("#" * 78)
             inicio = time.monotonic()
 
-            if modo == "listagem":
-                rows_cidade = _coletar_por_listagem(
-                    portal, page, cidade, tipo, config.MAX_PAGINAS_LISTAGEM
-                )
-            else:
-                rows_cidade = _coletar_por_detalhe(portal, page, cidade, tipo)
+            # Aba nova por cidade: milhares de páginas na mesma aba acumulam
+            # memória e o Chromium chega a travar ("Page crashed") no container.
+            page.close()
+            page = nova_aba()
+            rows_cidade = []
+            for tentativa in (1, 2):
+                try:
+                    if modo == "listagem":
+                        rows_cidade = _coletar_por_listagem(
+                            portal, page, cidade, tipo, config.MAX_PAGINAS_LISTAGEM
+                        )
+                    else:
+                        rows_cidade = _coletar_por_detalhe(portal, page, cidade, tipo)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    if "crash" not in str(e).lower() or tentativa == 2:
+                        raise
+                    print(f"  ⚠️  Aba travou em {cidade['nome']} ({e}); reabrindo e tentando de novo.")
+                    try:
+                        page.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    page = nova_aba()
 
             rows_cidade = deduplicate_rows(rows_cidade)
             all_rows.extend(rows_cidade)
@@ -344,7 +377,9 @@ def coletar(
         if herdadas:
             print(f"\n{herdadas} anúncios já conhecidos herdaram descrição/coords do histórico.")
         if modo == "listagem":
-            _enriquecer_novos(portal, page, current_rows, conhecidos, cidades, tipo)
+            page.close()
+            page = nova_aba()
+            _enriquecer_novos(portal, page, current_rows, conhecidos, cidades, tipo, nova_aba)
 
         browser.close()
 

@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from google.api_core.exceptions import GoogleAPIError
 
 from .config import get_settings
-from .routers import ia, imoveis, stats
+from .routers import conta, ia, imoveis, stats
 from .services import bigquery as bq
 
 logging.basicConfig(level=logging.INFO)
@@ -49,7 +49,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
     allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
@@ -70,3 +70,4 @@ def health():
 app.include_router(imoveis.router)
 app.include_router(stats.router)
 app.include_router(ia.router)
+app.include_router(conta.router)

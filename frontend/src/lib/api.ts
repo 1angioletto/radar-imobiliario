@@ -2,7 +2,25 @@ import type {
   BairroAgg, Facets, Filtros, ImovelDetalhe, LiquidezBairro, Ordenacao, PaginaImoveis, PontoMapa, RespostaIA, Stats,
 } from "@/types";
 
+import { auth } from "@/lib/firebase";
+
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+export interface Conta {
+  email: string | null;
+  plano: string;
+  modulos: string[];
+  cidades: string[];
+  validade: string | null;
+  vencida: boolean;
+}
+
+/** Erro da API com o status HTTP (401 sem login, 402 plano vencido, 403 fora do plano). */
+export class ErroApi extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
 
 function qs(filtros: Filtros, extra: Record<string, string | number | undefined> = {}): string {
   const p = new URLSearchParams();
@@ -20,15 +38,20 @@ function qs(filtros: Filtros, extra: Record<string, string | number | undefined>
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API}${path}`, init);
+  // token renovado automaticamente pelo Firebase quando perto de expirar
+  const token = await auth.currentUser?.getIdToken();
+  const headers = new Headers(init?.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(`${API}${path}`, { ...init, headers });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new Error(body?.detail ?? `Erro ${res.status} ao consultar a API`);
+    throw new ErroApi(body?.detail ?? `Erro ${res.status} ao consultar a API`, res.status);
   }
   return res.json();
 }
 
 export const api = {
+  conta: () => req<Conta>("/api/conta"),
   imoveis: (filtros: Filtros, o: { page?: number; pageSize?: number; ordenar?: Ordenacao; busca?: string } = {}) =>
     req<PaginaImoveis>(
       `/api/imoveis?${qs(filtros, { page: o.page ?? 1, page_size: o.pageSize ?? 12, ordenar: o.ordenar ?? "score", busca: o.busca })}`,
