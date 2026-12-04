@@ -10,6 +10,7 @@ import { ArrowRight, Check, Flame, KeyRound, Loader2, MapPinned, PiggyBank } fro
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import RedeImoveis from "@/components/entrar/RedeImoveis";
 import { cn } from "@/lib/cn";
 import { useSessao } from "@/lib/auth";
 import { auth } from "@/lib/firebase";
@@ -182,6 +183,9 @@ export default function Entrar() {
       <aside className="relative hidden overflow-hidden bg-[#06281d] p-12 text-white lg:flex lg:flex-col">
         <div className="absolute -top-32 -right-32 size-[28rem] rounded-full bg-emerald-500/20 blur-3xl" />
         <div className="absolute -bottom-40 -left-20 size-[30rem] rounded-full bg-amber-400/10 blur-3xl" />
+        <RedeImoveis />
+        {/* sombra atrás do texto: a rede continua visível, o texto fica nítido */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-[#06281d] via-[#06281d]/80 to-transparent" />
         <div className="relative flex items-center gap-3">
           <Image src="/logo_radar.png" alt="" width={40} height={40} className="rounded-xl" />
           <span className="text-lg font-semibold tracking-tight">Radar Imobiliário</span>
