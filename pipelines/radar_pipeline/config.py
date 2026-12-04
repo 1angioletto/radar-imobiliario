@@ -28,6 +28,9 @@ MAX_PAGINAS_LISTAGEM = int(os.getenv("RADAR_MAX_PAGINAS_LISTAGEM", "50"))
 # Quantos anúncios NOVOS por execução abrir para buscar a descrição completa.
 # 0 = só listagem (mais rápido). Anúncios já conhecidos herdam do histórico.
 MAX_DETALHES_NOVOS = int(os.getenv("RADAR_MAX_DETALHES", "40"))
+# Abaixo desta fração do estoque ativo anterior, a coleta da cidade é tratada
+# como incompleta e não gera remoções.
+FRACAO_MINIMA_COLETA = float(os.getenv("RADAR_FRACAO_MINIMA", "0.6"))
 
 # CSVs continuam saindo na pasta legada para manter compatibilidade com os
 # scripts de upload existentes.

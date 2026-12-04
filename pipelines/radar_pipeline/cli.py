@@ -90,18 +90,34 @@ def main() -> None:
         from .runner import coletar
         from .upload import subir
 
+        from . import estado
+
         portais = [args.portal] if args.portal else config.PORTAIS_ATIVOS
         tipos = [args.tipo] if args.tipo else config.TIPOS_ATIVOS
         cidades = args.cidades.split(",") if args.cidades else None
 
+        estado.baixar()
+        falhas = []
         for portal in portais:
             for tipo in tipos:
-                print(f"\n### FULL: {portal} · {tipo} ###")
-                coletar(portal, tipo, cidades, headless=args.headless or None)
-                subir(portal, tipo)
+                print(f"\n### FULL: {portal} · {tipo} ###", flush=True)
+                # Um alvo com problema (bloqueio, timeout) não derruba os outros
+                try:
+                    coletar(portal, tipo, cidades, headless=args.headless or None)
+                    subir(portal, tipo)
+                except Exception as e:  # noqa: BLE001
+                    print(f"### FALHA {portal} · {tipo}: {type(e).__name__}: {e}", flush=True)
+                    falhas.append(f"{portal}/{tipo}")
+                finally:
+                    estado.enviar()  # salva o progresso mesmo se o próximo alvo falhar
 
         if not args.sem_materializar:
             materializar()
+
+        if falhas:
+            print(f"\n### Concluído com falhas em: {', '.join(falhas)}")
+            raise SystemExit(1)
+        print("\n### Concluído sem falhas")
 
 
 if __name__ == "__main__":

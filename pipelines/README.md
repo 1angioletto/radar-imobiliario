@@ -72,7 +72,43 @@ Os IDs desses portais são prefixados (`zapimoveis-123...`) para não colidir co
 os da OLX no `raw_olx_historico` (tabela compartilhada — a coluna `fonte`
 diferencia a origem).
 
-## Airflow
+## Coleta diária na nuvem (produção)
+
+Roda sozinha todo dia às **03:00 (Brasília)**, sem depender de nenhum PC:
+
+```
+Cloud Scheduler (radar-coleta-diaria, 0 3 * * *)
+  → Cloud Run Job radar-coleta (Chromium headless, 2 vCPU / 4 GiB, até 3 h)
+      → baixa o estado de gs://real-estate-raw-dev/estado/ (*_historico.csv)
+      → para cada alvo de RADAR_TIPOS_ATIVOS: coletar → subir (BigQuery) → salva estado
+      → rematerializa tb_oportunidades_web
+```
+
+- Alvos: `casas, terrenos, apartamentos, casas_aluguel, apartamentos_aluguel`.
+- Um alvo com falha não derruba os outros; o job termina com erro e o log diz qual.
+- Página que volta vazia é tentada de novo (3×). Cidade que volta com menos de
+  60% do estoque anterior é tratada como incompleta: **nada é marcado como
+  removido** (evita "vendas" falsas no termômetro).
+
+Comandos úteis:
+
+```bash
+# atualizar o código do job (após mudar o pipeline)
+gcloud run jobs deploy radar-coleta --source pipelines --region us-central1
+
+# rodar agora (completo) ou só um alvo/cidade
+gcloud scheduler jobs run radar-coleta-diaria --location us-central1
+gcloud run jobs execute radar-coleta --region us-central1 \
+  --args="python,-m,radar_pipeline,full,--tipo,casas_aluguel,--cidades,boituva"
+
+# logs da última execução
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="radar-coleta"' --limit 100
+```
+
+⚠️ Com a coleta na nuvem ativa, **desligue a DAG local** (abaixo) para não
+coletar duas vezes.
+
+## Airflow (alternativa local)
 
 ```bash
 source ~/radar-imobiliario-app/venv/bin/activate

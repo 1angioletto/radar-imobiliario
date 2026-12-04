@@ -104,6 +104,9 @@ def enriquecer(
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
             headless=headless,
+            # headless "novo" (Chrome completo, sem janela): bem menos detectável
+            # que o headless-shell antigo; dispensa Xvfb no container
+            channel="chromium" if headless else None,
             args=["--disable-blink-features=AutomationControlled", "--disable-dev-shm-usage", "--no-sandbox"],
         )
         context = browser.new_context(

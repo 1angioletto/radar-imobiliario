@@ -69,18 +69,29 @@ def _coletar_por_listagem(portal, page, cidade: dict, tipo: str, max_pages: int)
     for num in range(1, max_pages + 1):
         url = portal.url_listagem(cidade, tipo, num)
         inicio = time.monotonic()
-        try:
-            page.goto(url, wait_until="domcontentloaded", timeout=60000)
-        except PlaywrightTimeoutError:
-            print(f"  p{num}: timeout ao abrir {url}")
+        pagina, info, abriu = [], Counter(), False
+        # Página vazia costuma ser carregamento intermediário (o 1º acesso numa
+        # máquina nova às vezes vem assim): tenta de novo antes de desistir.
+        for tentativa in range(1, 4):
+            try:
+                page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                abriu = True
+            except PlaywrightTimeoutError:
+                print(f"  p{num}: timeout ao abrir (tentativa {tentativa})")
+                continue
+            # sem aspas: no HTML o payload RSC vem escapado (\"listId\")
+            html = _html_quando_pronto(page, "listId")
+            pagina, info = portal.extrair_anuncios_listagem(html, cidade, tipo)
+            if info["brutos"] > 0:
+                break
+            if tentativa < 3:
+                print(f"  p{num}: página sem anúncios, tentando de novo ({tentativa}/3)")
+                page.wait_for_timeout(4000 * tentativa)
+        if not abriu:
             falhas_seguidas += 1
             if falhas_seguidas >= 2:
                 break
             continue
-
-        # sem aspas: no HTML o payload RSC vem escapado (\"listId\")
-        html = _html_quando_pronto(page, "listId")
-        pagina, info = portal.extrair_anuncios_listagem(html, cidade, tipo)
         novos = [l for l in pagina if l["id_imovel"] not in ids]
         for l in novos:
             ids.add(l["id_imovel"])
@@ -225,6 +236,35 @@ def _coletar_por_detalhe(portal, page, cidade: dict, tipo: str) -> list[dict]:
 
 
 # ─── Orquestração ────────────────────────────────────────────────────────────
+def dividir_historico(historico: list[dict], atuais: list[dict], fracao_minima: float):
+    """Separa o histórico em (comparar, preservar, cidades_incompletas).
+
+    Cidade que voltou com menos de `fracao_minima` do estoque ativo anterior
+    (e tinha ≥ 10 ativos) provavelmente teve página falha ou bloqueada: só os
+    anúncios vistos agora entram na comparação, então ninguém dela é marcado
+    como removido — senão viram "vendas" falsas no termômetro.
+    """
+    atuais_por_cidade = Counter(r.get("cidade") for r in atuais)
+    ativos_antes = Counter(
+        r.get("cidade") for r in historico if str(r.get("ativo")).lower() != "false"
+    )
+    incompletas = {
+        c: (n, ativos_antes[c])
+        for c, n in atuais_por_cidade.items()
+        if ativos_antes[c] >= 10 and n < fracao_minima * ativos_antes[c]
+    }
+    chaves_atuais = {get_row_unique_key(r) for r in atuais}
+    comparar = [
+        r for r in historico
+        if r.get("cidade") in atuais_por_cidade
+        and (r.get("cidade") not in incompletas or get_row_unique_key(r) in chaves_atuais)
+    ]
+    usados = {id(r) for r in comparar}
+    preservar = [r for r in historico if id(r) not in usados]
+    return comparar, preservar, incompletas
+
+
+
 def coletar(
     portal_nome: str,
     tipo: str,
@@ -256,6 +296,9 @@ def coletar(
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
             headless=headless,
+            # headless "novo" (Chrome completo, sem janela): bem menos detectável
+            # que o headless-shell antigo; dispensa Xvfb no container
+            channel="chromium" if headless else None,
             args=[
                 "--disable-blink-features=AutomationControlled",
                 "--disable-dev-shm-usage",
@@ -323,10 +366,16 @@ def coletar(
     # Só compara com o histórico das cidades que retornaram dados. Cidade que
     # falhou (bloqueio, timeout, coleta parcial via --cidades) não pode ter
     # todos os anúncios marcados como "removidos".
-    cidades_ok = {r.get("cidade") for r in current_rows}
-    previous_rows = [r for r in historico_completo if r.get("cidade") in cidades_ok]
-    historico_outras_cidades = [r for r in historico_completo if r.get("cidade") not in cidades_ok]
-    sem_dados = [c["nome"] for c in cidades if c["nome"] not in cidades_ok]
+    previous_rows, historico_outras_cidades, incompletas = dividir_historico(
+        historico_completo, current_rows, config.FRACAO_MINIMA_COLETA
+    )
+    if incompletas:
+        print(
+            "⚠️  Coleta incompleta (nada marcado como removido): "
+            + ", ".join(f"{c} {v[0]}/{v[1]}" for c, v in sorted(incompletas.items()))
+        )
+    atuais_por_cidade = Counter(r.get("cidade") for r in current_rows)
+    sem_dados = [c["nome"] for c in cidades if c["nome"] not in atuais_por_cidade]
     if sem_dados:
         print(f"Sem dados (histórico preservado, nada marcado como removido): {', '.join(sem_dados)}")
 

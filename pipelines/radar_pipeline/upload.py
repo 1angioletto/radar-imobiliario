@@ -199,27 +199,19 @@ def _merge_historico(bq: bigquery.Client, stage_scope: str) -> None:
     print(f"MERGE concluído: {stage_scope} → {HISTORICO_TABLE}")
 
 
-def _marcar_removidos(bq: bigquery.Client, stage_scope: str) -> None:
-    """Marca como inativo o que sumiu do portal desde a última coleta.
+def _marcar_removidos(bq: bigquery.Client, stage_removidos: str) -> None:
+    """Marca como inativos os anúncios que o coletor listou como removidos.
 
-    Escopo: só o mesmo mercado da stage (fonte + cidade + tipo + finalidade).
-    Coleta parcial (--cidades) não desativa as outras cidades. Sem isso, um
-    imóvel vendido continuaria "ativo" para sempre no BigQuery e não haveria
-    como medir giro/tempo de venda.
+    Usa o arquivo de removidos do runner (não "tudo que não veio nesta carga"):
+    o runner já descarta remoções de cidades com coleta incompleta, então uma
+    página que falhou não vira "venda" falsa no termômetro.
     """
     t = f"`{config.PROJECT_ID}.{config.DATASET_ID}.{HISTORICO_TABLE}`"
-    s = f"`{config.PROJECT_ID}.{config.DATASET_ID}.{stage_scope}`"
+    r = f"`{config.PROJECT_ID}.{config.DATASET_ID}.{stage_removidos}`"
     job = bq.query(f"""
     UPDATE {t} T
     SET ativo = FALSE, data_ultima_execucao = CURRENT_DATETIME()
-    WHERE T.ativo
-      AND EXISTS (
-        SELECT 1 FROM {s} S
-        WHERE S.cidade = T.cidade AND S.fonte = T.fonte
-          AND LOWER(S.tipo_imovel) = LOWER(T.tipo_imovel)
-          AND IFNULL(LOWER(S.finalidade), 'venda') = IFNULL(LOWER(T.finalidade), 'venda')
-      )
-      AND T.id_imovel NOT IN (SELECT id_imovel FROM {s} WHERE id_imovel IS NOT NULL)
+    WHERE T.ativo AND T.id_imovel IN (SELECT id_imovel FROM {r} WHERE id_imovel IS NOT NULL)
     """)
     job.result()
     print(f"Removidos marcados como inativos: {job.num_dml_affected_rows or 0}")
@@ -306,7 +298,6 @@ def subir(portal_nome: str, tipo: str) -> None:
     )
     _load(bq, full_uri_stage, STAGE_TABLE, schemas[STAGE_TABLE], bigquery.WriteDisposition.WRITE_APPEND)
     _merge_historico(bq, stage_scope)
-    _marcar_removidos(bq, stage_scope)
 
     eventos = [
         (f"{prefixo}_novos_*.csv", NOVOS_TABLE, EVENT_SCHEMA, "eventos/novos"),
@@ -318,5 +309,10 @@ def subir(portal_nome: str, tipo: str) -> None:
         if arquivo and arquivo.stat().st_mtime >= full_file.stat().st_mtime - 300:
             uri = _to_gcs(st, _alinhar_csv(arquivo, schemas[table]), f"{gcs_prefix}/{pasta}")
             _load(bq, uri, table, schemas[table], bigquery.WriteDisposition.WRITE_APPEND)
+            if table == REMOVIDOS_TABLE:
+                stage_removidos = f"raw_{portal.nome}_{tipo}_removidos_stage"
+                uri_r = _to_gcs(st, _alinhar_csv(arquivo, EVENT_SCHEMA), f"{gcs_prefix}/{pasta}_stage")
+                _load(bq, uri_r, stage_removidos, EVENT_SCHEMA, bigquery.WriteDisposition.WRITE_TRUNCATE)
+                _marcar_removidos(bq, stage_removidos)
 
     print("Upload finalizado com sucesso.")

@@ -1,4 +1,4 @@
-playwright==1.49.1
+playwright==1.60.0
 google-cloud-bigquery==3.27.0
 google-cloud-storage==2.19.0
 google-cloud-pubsub==2.27.1

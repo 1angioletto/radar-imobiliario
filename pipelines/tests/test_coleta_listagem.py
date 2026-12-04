@@ -247,3 +247,21 @@ def test_inativo_que_reaparece_conta_como_novo():
     novos, _, removidos, historico = compare_snapshots(antes, [_linha(id_imovel="1")], "x")
     assert [r["id_imovel"] for r in novos] == ["1"] and removidos == []
     assert historico[0]["ativo"] is True
+
+
+# ─── Proteção contra remoções falsas ─────────────────────────────────────────
+def test_cidade_incompleta_nao_gera_removidos():
+    from radar_pipeline.runner import dividir_historico
+
+    historico = [_linha(id_imovel=str(i), cidade="Boituva", ativo="True") for i in range(20)]
+    historico += [_linha(id_imovel=f"s{i}", cidade="Sorocaba", ativo="True") for i in range(20)]
+    atuais = [_linha(id_imovel=str(i), cidade="Boituva") for i in range(5)]       # 5/20: incompleta
+    atuais += [_linha(id_imovel=f"s{i}", cidade="Sorocaba") for i in range(15)]  # 15/20: completa
+
+    comparar, preservar, incompletas = dividir_historico(historico, atuais, 0.6)
+    assert set(incompletas) == {"Boituva"}
+    _, _, removidos, _ = compare_snapshots(comparar, atuais, "2026-12-04 03:00:00")
+    # Boituva: nenhum removido; Sorocaba: os 5 que sumiram
+    assert sorted(r["id_imovel"] for r in removidos) == [f"s{i}" for i in range(15, 20)]
+    # os 15 de Boituva não vistos ficam preservados como estavam
+    assert sum(1 for r in preservar if r["cidade"] == "Boituva") == 15

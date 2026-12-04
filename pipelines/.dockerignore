@@ -1,0 +1,7 @@
+coletores/
+uploads_bigquery/
+debug/
+airflow/
+tests/
+__pycache__/
+*.csv
