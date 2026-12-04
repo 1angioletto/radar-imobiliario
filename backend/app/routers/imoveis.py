@@ -14,7 +14,7 @@ def listar(
     filtros: Filtros = Depends(filtros_query),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=12, ge=1, le=_settings.max_page_size),
-    ordenar: str = Query(default="score", pattern="^(score|desconto|preco_asc|preco_desc)$"),
+    ordenar: str = Query(default="score", pattern="^(score|desconto|preco_asc|preco_desc|rentabilidade)$"),
 ):
     rows, total = bq.listar_imoveis(filtros, page=page, page_size=page_size, ordenar=ordenar)
     pages = max(1, -(-total // page_size))
@@ -22,8 +22,8 @@ def listar(
 
 
 @router.get("/facets", response_model=Facets)
-def facets():
-    return bq.obter_facets()
+def facets(modulo: str = Query(default="venda", pattern="^(venda|aluguel)$")):
+    return bq.obter_facets(modulo)
 
 
 @router.get("/mapa", response_model=list[PontoMapa])

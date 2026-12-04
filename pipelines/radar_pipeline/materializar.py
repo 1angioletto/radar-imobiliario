@@ -16,7 +16,7 @@ SELECT * FROM `{config.PROJECT_ID}.{config.DATASET_ID}.vw_oportunidades_web`
 def materializar() -> None:
     sql_file = (
         Path(__file__).resolve().parent.parent.parent
-        / "infra" / "bigquery" / "01_materializar_oportunidades.sql"
+        / "infra" / "bigquery" / "02_materializar_oportunidades.sql"
     )
     sql = sql_file.read_text(encoding="utf-8") if sql_file.exists() else SQL_PADRAO
 

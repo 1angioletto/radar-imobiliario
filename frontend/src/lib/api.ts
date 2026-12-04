@@ -1,11 +1,12 @@
 import type {
-  BairroAgg, Facets, Filtros, ImovelDetalhe, Ordenacao, PaginaImoveis, PontoMapa, RespostaIA, Stats,
+  BairroAgg, Facets, Filtros, ImovelDetalhe, LiquidezBairro, Ordenacao, PaginaImoveis, PontoMapa, RespostaIA, Stats,
 } from "@/types";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 function qs(filtros: Filtros, extra: Record<string, string | number | undefined> = {}): string {
   const p = new URLSearchParams();
+  p.set("modulo", filtros.modulo);
   filtros.cidades.forEach((v) => p.append("cidades", v));
   filtros.bairros.forEach((v) => p.append("bairros", v));
   filtros.tipos.forEach((v) => p.append("tipos", v));
@@ -33,10 +34,11 @@ export const api = {
       `/api/imoveis?${qs(filtros, { page: o.page ?? 1, page_size: o.pageSize ?? 12, ordenar: o.ordenar ?? "score", busca: o.busca })}`,
     ),
   imovel: (id: string) => req<ImovelDetalhe>(`/api/imoveis/${encodeURIComponent(id)}`),
-  facets: () => req<Facets>("/api/imoveis/facets"),
+  facets: (modulo: string) => req<Facets>(`/api/imoveis/facets?modulo=${modulo}`),
   mapa: (filtros: Filtros) => req<PontoMapa[]>(`/api/imoveis/mapa?${qs(filtros)}`),
   stats: (filtros: Filtros) => req<Stats>(`/api/stats?${qs(filtros)}`),
   bairros: (filtros: Filtros) => req<BairroAgg[]>(`/api/bairros?${qs(filtros)}`),
+  liquidez: (filtros: Filtros) => req<LiquidezBairro[]>(`/api/liquidez?${qs(filtros)}`),
   perguntarIA: (pergunta: string, filtros: Filtros) =>
     req<RespostaIA>("/api/ia", {
       method: "POST",
@@ -44,6 +46,7 @@ export const api = {
       body: JSON.stringify({
         pergunta,
         filtros: {
+          modulo: filtros.modulo,
           cidades: filtros.cidades, bairros: filtros.bairros, tipos: filtros.tipos,
           classificacoes: filtros.classificacoes, score_min: filtros.scoreMin, desconto_min: filtros.descontoMin,
         },

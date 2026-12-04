@@ -34,7 +34,11 @@ ORDENACOES = {
     "desconto": "percentual_abaixo_mediana DESC",
     "preco_asc": "preco_anunciado ASC",
     "preco_desc": "preco_anunciado DESC",
+    "rentabilidade": "rentabilidade_bruta_pct DESC NULLS LAST",
 }
+
+# Preço mínimo plausível por módulo (aluguel é valor mensal)
+PRECO_MINIMO = {"venda": None, "aluguel": 300}
 
 _settings = get_settings()
 _cache: TTLCache = TTLCache(maxsize=256, ttl=_settings.cache_ttl_seconds)
@@ -50,17 +54,19 @@ def get_client() -> bigquery.Client:
 
 
 def _base_where() -> str:
+    # O filtro de texto "aluguel" só faz sentido no módulo de venda: lá ele
+    # pega anúncios de locação cadastrados na categoria errada.
     return f"""
         preco_anunciado IS NOT NULL
         AND preco_m2 IS NOT NULL
         AND preco_anunciado >= @preco_minimo
-        AND LOWER(TRIM(CAST(finalidade AS STRING))) LIKE '%venda%'
-        AND NOT REGEXP_CONTAINS(
+        AND LOWER(TRIM(CAST(finalidade AS STRING))) = @finalidade
+        AND (@finalidade = 'aluguel' OR NOT REGEXP_CONTAINS(
             LOWER(CONCAT(
                 IFNULL(CAST(titulo AS STRING), ''), ' ',
                 IFNULL(CAST(descricao AS STRING), ''), ' ',
                 IFNULL(CAST(url_anuncio AS STRING), '')
-            )), @aluguel_regex)
+            )), @aluguel_regex))
         AND REGEXP_CONTAINS(TRIM(CAST(imagem_principal_url AS STRING)), r'^https?://')
     """
 
@@ -69,7 +75,10 @@ def _build_filtros(filtros: Filtros) -> tuple[str, list[Any]]:
     """Retorna (cláusulas SQL adicionais, parâmetros de query)."""
     clausulas: list[str] = []
     params: list[Any] = [
-        bigquery.ScalarQueryParameter("preco_minimo", "INT64", _settings.preco_minimo_venda),
+        bigquery.ScalarQueryParameter(
+            "preco_minimo", "INT64", PRECO_MINIMO[filtros.modulo] or _settings.preco_minimo_venda
+        ),
+        bigquery.ScalarQueryParameter("finalidade", "STRING", filtros.modulo),
         bigquery.ScalarQueryParameter("aluguel_regex", "STRING", ALUGUEL_REGEX),
     ]
 
@@ -126,6 +135,12 @@ def _run(sql: str, params: list[Any]) -> list[dict]:
 
 
 def _cached(key_parts: dict, sql: str, params: list[Any]) -> list[dict]:
+    if _settings.modo_local:
+        # recarrega (e limpa o cache) se os CSVs ou a view mudaram — tem de vir
+        # antes da consulta ao cache, senão um resultado antigo nunca expira
+        from . import local_db
+
+        local_db.garantir_atualizado()
     key = hashlib.sha256(json.dumps(key_parts, sort_keys=True, default=str).encode()).hexdigest()
     forcar = getattr(_refresh_local, "forcar", False)
     if forcar or key not in _cache:
@@ -165,7 +180,11 @@ _COLUNAS_IMOVEL = f"""
     CAST(percentual_queda_preco AS FLOAT64) AS percentual_queda_preco,
     sinal_negociacao,
     CAST(preco_anterior AS FLOAT64) AS preco_anterior,
-    CAST(data_publicacao AS STRING) AS data_publicacao
+    CAST(data_publicacao AS STRING) AS data_publicacao,
+    finalidade,
+    CAST(aluguel_estimado AS FLOAT64) AS aluguel_estimado,
+    CAST(rentabilidade_bruta_pct AS FLOAT64) AS rentabilidade_bruta_pct,
+    criterio_aluguel
 """
 
 _COLUNAS_DETALHE = """
@@ -182,7 +201,11 @@ _COLUNAS_DETALHE = """
     CAST(score_tempo AS FLOAT64) AS score_tempo,
     CAST(score_liquidez AS FLOAT64) AS score_liquidez,
     CAST(score_dados AS FLOAT64) AS score_dados,
-    CAST(score_duplicidade AS FLOAT64) AS score_duplicidade
+    CAST(score_duplicidade AS FLOAT64) AS score_duplicidade,
+    CAST(indice_aquecimento_bairro AS FLOAT64) AS indice_aquecimento_bairro,
+    CAST(idade_estoque_bairro AS FLOAT64) AS idade_estoque_bairro,
+    CAST(tempo_ate_sair_bairro AS FLOAT64) AS tempo_ate_sair_bairro,
+    metodo_liquidez
 """
 
 
@@ -234,7 +257,7 @@ def obter_imovel(id_imovel: str) -> dict | None:
         k: r.pop(f"score_{k}") for k in ("preco", "queda", "tempo", "liquidez", "dados", "duplicidade")
     }
 
-    extra, params_cmp = _build_filtros(Filtros())
+    extra, params_cmp = _build_filtros(Filtros(modulo=r.get("finalidade") or "venda"))
     params_cmp += [
         bigquery.ScalarQueryParameter("id", "STRING", id_imovel),
         bigquery.ScalarQueryParameter("cidade", "STRING", r.get("cidade") or ""),
@@ -254,6 +277,39 @@ def obter_imovel(id_imovel: str) -> dict | None:
     """
     r["comparaveis"] = _cached({"fn": "comparaveis", "id": id_imovel}, sql_cmp, params_cmp)
     return r
+
+
+def liquidez_bairros(filtros: Filtros) -> list[dict]:
+    """Termômetro por bairro (e linha da cidade) para o módulo/cidades/tipos filtrados."""
+    clausulas = ["finalidade = @finalidade"]
+    params: list[Any] = [bigquery.ScalarQueryParameter("finalidade", "STRING", filtros.modulo)]
+    if filtros.cidades:
+        clausulas.append(f"{CIDADE_NORMALIZADA} IN UNNEST(@cidades)")
+        params.append(bigquery.ArrayQueryParameter("cidades", "STRING", filtros.cidades))
+    if filtros.tipos:
+        clausulas.append("tipo_imovel IN UNNEST(@tipos)")
+        params.append(bigquery.ArrayQueryParameter("tipos", "STRING", [t.lower() for t in filtros.tipos]))
+    sql = f"""
+        SELECT
+            nivel,
+            {CIDADE_NORMALIZADA} AS cidade,
+            tipo_imovel,
+            bairro,
+            CAST(estoque_ativo AS INT64) AS estoque_ativo,
+            CAST(idade_mediana_estoque AS FLOAT64) AS idade_mediana_estoque,
+            CAST(idade_mediana_cidade AS FLOAT64) AS idade_mediana_cidade,
+            CAST(saidas_90d AS INT64) AS saidas_90d,
+            CAST(tempo_mediano_ate_sair AS FLOAT64) AS tempo_mediano_ate_sair,
+            CAST(meses_de_estoque AS FLOAT64) AS meses_de_estoque,
+            CAST(coletas_90d AS INT64) AS coletas_90d,
+            metodo,
+            CAST(indice_aquecimento AS FLOAT64) AS indice_aquecimento,
+            termometro
+        FROM {_settings.tabela_liquidez}
+        WHERE {" AND ".join(clausulas)}
+        ORDER BY nivel DESC, indice_aquecimento DESC, estoque_ativo DESC
+    """
+    return _cached({"fn": "liquidez", "f": filtros.model_dump()}, sql, params)
 
 
 def pontos_mapa(filtros: Filtros, limite: int = 1500) -> list[dict]:
@@ -293,7 +349,9 @@ def obter_stats(filtros: Filtros) -> dict:
             MAX(score_final_radar) AS maior_score,
             COUNTIF(IFNULL(CAST(possivel_duplicado AS BOOL), FALSE)) AS possiveis_duplicados,
             COUNTIF(LOWER(classificacao_final_radar) LIKE '%forte%') AS oportunidades_fortes,
-            AVG(preco_m2) AS preco_m2_medio
+            AVG(preco_m2) AS preco_m2_medio,
+            APPROX_QUANTILES(preco_anunciado, 2)[OFFSET(1)] AS preco_mediano,
+            AVG(rentabilidade_bruta_pct) AS rentabilidade_media
         FROM {_settings.tabela_oportunidades}
         WHERE {_base_where()} {extra}
     """
@@ -322,6 +380,8 @@ def obter_stats(filtros: Filtros) -> dict:
             "possiveis_duplicados": int(kpis.get("possiveis_duplicados") or 0),
             "oportunidades_fortes": int(kpis.get("oportunidades_fortes") or 0),
             "preco_m2_medio": kpis.get("preco_m2_medio"),
+            "preco_mediano": kpis.get("preco_mediano"),
+            "rentabilidade_media": kpis.get("rentabilidade_media"),
         },
         "por_cidade": cidades,
     }
@@ -349,8 +409,8 @@ def agregados_bairros(filtros: Filtros, limite: int = 100) -> list[dict]:
     return _cached({"fn": "bairros", "f": filtros.model_dump(), "l": limite}, sql, params)
 
 
-def obter_facets() -> dict:
-    filtros_vazios = Filtros()
+def obter_facets(modulo: str = "venda") -> dict:
+    filtros_vazios = Filtros(modulo=modulo)
     extra, params = _build_filtros(filtros_vazios)
     sql = f"""
         SELECT
@@ -362,7 +422,7 @@ def obter_facets() -> dict:
         FROM {_settings.tabela_oportunidades}
         WHERE {_base_where()} {extra}
     """
-    rows = _cached({"fn": "facets"}, sql, params)
+    rows = _cached({"fn": "facets", "m": modulo}, sql, params)
     if not rows:
         return {"cidades": [], "bairros": [], "tipos": [], "classificacoes": []}
     r = rows[0]
@@ -398,14 +458,16 @@ def aquecer_cache() -> None:
     recomputada — assim nenhum usuário paga o custo da consulta fria.
     """
     logger = logging.getLogger(__name__)
-    vazios = Filtros()
-    etapas = [
-        ("facets", obter_facets),
-        ("stats", lambda: obter_stats(vazios)),
-        ("bairros", lambda: agregados_bairros(vazios)),
-        ("imoveis", lambda: listar_imoveis(vazios, page=1, page_size=12, ordenar="score")),
-        ("mapa", lambda: pontos_mapa(vazios)),
-    ]
+    etapas = []
+    for modulo in ("venda", "aluguel"):
+        f = Filtros(modulo=modulo)
+        etapas += [
+            (f"{modulo}/facets", lambda m=modulo: obter_facets(m)),
+            (f"{modulo}/stats", lambda f=f: obter_stats(f)),
+            (f"{modulo}/bairros", lambda f=f: agregados_bairros(f)),
+            (f"{modulo}/imoveis", lambda f=f: listar_imoveis(f, page=1, page_size=12, ordenar="score")),
+            (f"{modulo}/mapa", lambda f=f: pontos_mapa(f)),
+        ]
     _refresh_local.forcar = True
     try:
         for nome, fn in etapas:

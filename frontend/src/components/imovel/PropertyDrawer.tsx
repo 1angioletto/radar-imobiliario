@@ -4,7 +4,9 @@ import { Bath, BedDouble, Calendar, Car, ChevronLeft, ChevronRight, ExternalLink
 import { useState } from "react";
 import { BadgeClassificacao, ScoreRing, Skeleton } from "@/components/ui/primitives";
 import { Sheet } from "@/components/ui/Sheet";
+import { BadgeTermometro } from "@/components/ui/Termometro";
 import { classificacaoTom, COR_TOM, dias, moeda, num, pct } from "@/lib/format";
+import { MODULOS } from "@/lib/modulos";
 import { useImovel } from "@/lib/queries";
 import type { ImovelDetalhe } from "@/types";
 import Foto from "./Foto";
@@ -53,6 +55,7 @@ function Conteudo({ d }: { d: ImovelDetalhe }) {
   const regiao = d.criterio_comparacao === "bairro" ? `bairro ${d.bairro}` : `município de ${d.cidade}`;
   const desconto = d.percentual_abaixo_mediana ?? 0;
   const barraMax = Math.max(d.preco_m2 ?? 0, d.mediana_preco_m2_regiao ?? 0) || 1;
+  const cfg = MODULOS[d.finalidade === "aluguel" ? "aluguel" : "venda"];
 
   return (
     <>
@@ -70,7 +73,7 @@ function Conteudo({ d }: { d: ImovelDetalhe }) {
         </div>
 
         <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
-          <p className="tabular text-3xl font-semibold tracking-tight">{moeda(d.preco)}</p>
+          <p className="tabular text-3xl font-semibold tracking-tight">{cfg.precoCompleto(d.preco)}</p>
           {d.preco_anterior && d.preco_anterior > (d.preco ?? 0) && (
             <p className="tabular flex items-center gap-1 pb-1 text-sm text-muted">
               <span className="line-through">{moeda(d.preco_anterior)}</span>
@@ -83,8 +86,8 @@ function Conteudo({ d }: { d: ImovelDetalhe }) {
         <section className="rounded-2xl border p-4">
           <p className="text-sm font-medium">
             {desconto > 0
-              ? <>Preço/m² <span style={{ color: COR_TOM[tom === "sem" ? "fraca" : tom] }}>{pct(desconto)} abaixo</span> da mediana do {regiao}</>
-              : <>Preço/m² {pct(Math.abs(desconto))} acima da mediana do {regiao}</>}
+              ? <>Valor/m²{cfg.sufixoPreco} <span style={{ color: COR_TOM[tom === "sem" ? "fraca" : tom] }}>{pct(desconto)} abaixo</span> da mediana do {regiao}</>
+              : <>Valor/m²{cfg.sufixoPreco} {pct(Math.abs(desconto))} acima da mediana do {regiao}</>}
           </p>
           <div className="mt-3 space-y-2 text-xs">
             {[
@@ -104,6 +107,33 @@ function Conteudo({ d }: { d: ImovelDetalhe }) {
             <p className="mt-3 text-[11px] text-muted">Comparado com {num(d.qtd_imoveis_regiao)} anúncios ativos do mesmo tipo.</p>
           )}
         </section>
+
+        {d.liquidez_bairro && d.liquidez_bairro !== "Sem amostra" && (
+          <section className="flex items-start justify-between gap-4 rounded-2xl border p-4">
+            <div>
+              <p className="text-sm font-medium">Procura no bairro {d.bairro}</p>
+              <p className="mt-0.5 text-xs text-muted">
+                {d.metodo_liquidez === "giro" && d.tempo_ate_sair_bairro != null
+                  ? `Imóveis como este saem em ~${dias(d.tempo_ate_sair_bairro)} na mediana.`
+                  : `Os anúncios ativos do bairro estão no ar há ${dias(d.idade_estoque_bairro)} na mediana.`}
+              </p>
+            </div>
+            <BadgeTermometro valor={d.liquidez_bairro} className="shrink-0" />
+          </section>
+        )}
+
+        {cfg.mostraRentabilidade && d.rentabilidade_bruta_pct != null && (
+          <section className="flex items-center justify-between gap-4 rounded-2xl border border-brand/30 bg-brand-soft p-4">
+            <div>
+              <p className="text-sm font-medium">Rentabilidade bruta estimada</p>
+              <p className="mt-0.5 text-xs text-muted">
+                Aluguel estimado de {moeda(d.aluguel_estimado)}/mês pela mediana dos aluguéis
+                {d.criterio_aluguel === "bairro" ? ` do bairro ${d.bairro}` : ` de ${d.cidade} (poucos aluguéis no bairro)`}
+              </p>
+            </div>
+            <p className="tabular shrink-0 text-2xl font-semibold whitespace-nowrap text-brand-strong dark:text-brand">{pct(d.rentabilidade_bruta_pct)}<span className="text-sm font-normal text-muted"> a.a.</span></p>
+          </section>
+        )}
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Info Icone={Ruler} rotulo="Área" valor={d.area_total_m2 ? `${num(d.area_total_m2)} m²` : "—"} />

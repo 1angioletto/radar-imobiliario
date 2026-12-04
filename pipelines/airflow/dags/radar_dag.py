@@ -22,7 +22,11 @@ PORTAIS = [
     for p in os.getenv("RADAR_PORTAIS_ATIVOS", "olx").split(",")
     if p.strip()
 ]
-TIPOS = ["casas", "terrenos"]
+TIPOS = [
+    t.strip()
+    for t in os.getenv("RADAR_TIPOS_ATIVOS", "casas,terrenos").split(",")
+    if t.strip()
+]
 
 
 def _cmd(subcomando: str) -> str:

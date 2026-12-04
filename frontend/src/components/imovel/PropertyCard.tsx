@@ -1,9 +1,10 @@
 "use client";
 
-import { Bath, BedDouble, Car, Copy, MapPin, Ruler, TrendingDown } from "lucide-react";
+import { Bath, BedDouble, Car, Copy, MapPin, PiggyBank, Ruler, TrendingDown } from "lucide-react";
 import { ScoreRing } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
-import { classificacaoTom, COR_TOM, moeda, moedaAbrev, num, pct } from "@/lib/format";
+import { classificacaoTom, COR_TOM, moeda, num, pct } from "@/lib/format";
+import { MODULOS } from "@/lib/modulos";
 import type { Imovel } from "@/types";
 import Foto from "./Foto";
 import { useAbrirImovel } from "./useAbrirImovel";
@@ -12,6 +13,7 @@ export default function PropertyCard({ imovel, compacto = false }: { imovel: Imo
   const { abrir } = useAbrirImovel();
   const tom = classificacaoTom(imovel.classificacao);
   const desconto = imovel.percentual_abaixo_mediana ?? 0;
+  const cfg = MODULOS[imovel.finalidade === "aluguel" ? "aluguel" : "venda"];
 
   return (
     <button
@@ -39,8 +41,8 @@ export default function PropertyCard({ imovel, compacto = false }: { imovel: Imo
 
       <div className="flex flex-1 flex-col gap-2 p-4">
         <div className="flex items-baseline justify-between gap-2">
-          <p className="tabular text-xl font-semibold tracking-tight">{moedaAbrev(imovel.preco)}</p>
-          <p className="tabular text-xs text-muted">{moeda(imovel.preco_m2)}/m²</p>
+          <p className="tabular text-xl font-semibold tracking-tight">{cfg.precoCurto(imovel.preco)}</p>
+          <p className="tabular text-xs text-muted">{moeda(imovel.preco_m2)}{cfg.rotuloM2}</p>
         </div>
         <p className="line-clamp-2 text-sm leading-snug text-muted">{imovel.titulo ?? "Imóvel sem título"}</p>
         <p className="flex items-center gap-1 text-xs text-muted">
@@ -52,6 +54,11 @@ export default function PropertyCard({ imovel, compacto = false }: { imovel: Imo
           {!!imovel.quartos && <span className="flex items-center gap-1"><BedDouble size={13} /> {imovel.quartos}</span>}
           {!!imovel.banheiros && <span className="flex items-center gap-1"><Bath size={13} /> {imovel.banheiros}</span>}
           {!!imovel.vagas_garagem && <span className="flex items-center gap-1"><Car size={13} /> {imovel.vagas_garagem}</span>}
+          {cfg.mostraRentabilidade && imovel.rentabilidade_bruta_pct != null && (
+            <span className="flex items-center gap-1 font-medium text-brand-strong dark:text-brand" title="Rentabilidade bruta estimada: aluguel do bairro × 12 ÷ preço">
+              <PiggyBank size={13} /> {pct(imovel.rentabilidade_bruta_pct)} a.a.
+            </span>
+          )}
           {imovel.possivel_duplicado && (
             <span className="ml-auto flex items-center gap-1" title="Anunciado mais de uma vez">
               <Copy size={12} /> {imovel.menor_preco_entre_similares ? "menor preço" : "duplicado"}

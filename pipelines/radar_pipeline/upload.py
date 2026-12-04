@@ -8,6 +8,7 @@ portais (a coluna `fonte` diferencia). A view vw_oportunidades_web lê dela,
 então novos portais entram no radar automaticamente.
 """
 import csv
+import re
 import tempfile
 from pathlib import Path
 from typing import Optional
@@ -107,9 +108,31 @@ def _alinhar_csv(local: Path, schema) -> Path:
     ) as fout:
         writer = csv.DictWriter(fout, fieldnames=nomes, restval="", extrasaction="ignore")
         writer.writeheader()
+        tipos = {f.name: f.field_type for f in schema}
         for row in csv.DictReader(fin):
+            for nome, tipo in tipos.items():
+                if tipo in ("DATE", "DATETIME", "TIMESTAMP") and row.get(nome):
+                    row[nome] = _normalizar_data(row[nome], tipo)
             writer.writerow(row)
     return destino
+
+
+_RE_DATA = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}):?(\d{2}):?(\d{2}))?")
+
+
+def _normalizar_data(valor: str, tipo: str) -> str:
+    """'2026-12-03 175037' → '2026-12-03 17:50:37'; irrecuperável → vazio.
+
+    Uma única data malformada faria o BigQuery rejeitar o arquivo inteiro
+    (max_bad_records=0).
+    """
+    m = _RE_DATA.match(valor.strip())
+    if not m:
+        return ""
+    data, h, mi, se = m.groups()
+    if tipo == "DATE":
+        return data
+    return f"{data} {h or '00'}:{mi or '00'}:{se or '00'}"
 
 
 def _latest(pattern: str) -> Optional[Path]:
@@ -176,6 +199,78 @@ def _merge_historico(bq: bigquery.Client, stage_scope: str) -> None:
     print(f"MERGE concluído: {stage_scope} → {HISTORICO_TABLE}")
 
 
+def _marcar_removidos(bq: bigquery.Client, stage_scope: str) -> None:
+    """Marca como inativo o que sumiu do portal desde a última coleta.
+
+    Escopo: só o mesmo mercado da stage (fonte + cidade + tipo + finalidade).
+    Coleta parcial (--cidades) não desativa as outras cidades. Sem isso, um
+    imóvel vendido continuaria "ativo" para sempre no BigQuery e não haveria
+    como medir giro/tempo de venda.
+    """
+    t = f"`{config.PROJECT_ID}.{config.DATASET_ID}.{HISTORICO_TABLE}`"
+    s = f"`{config.PROJECT_ID}.{config.DATASET_ID}.{stage_scope}`"
+    job = bq.query(f"""
+    UPDATE {t} T
+    SET ativo = FALSE, data_ultima_execucao = CURRENT_DATETIME()
+    WHERE T.ativo
+      AND EXISTS (
+        SELECT 1 FROM {s} S
+        WHERE S.cidade = T.cidade AND S.fonte = T.fonte
+          AND LOWER(S.tipo_imovel) = LOWER(T.tipo_imovel)
+          AND IFNULL(LOWER(S.finalidade), 'venda') = IFNULL(LOWER(T.finalidade), 'venda')
+      )
+      AND T.id_imovel NOT IN (SELECT id_imovel FROM {s} WHERE id_imovel IS NOT NULL)
+    """)
+    job.result()
+    print(f"Removidos marcados como inativos: {job.num_dml_affected_rows or 0}")
+
+
+def subir_historico(portal_nome: str, tipo: str) -> None:
+    """Carga única do histórico local (ativos + inativos + datas de captura).
+
+    Usado para levar ao BigQuery o passado já coletado — necessário para as
+    métricas de liquidez (tempo até sair, idade do estoque). O histórico local
+    é a fonte da verdade de `ativo` e das datas de captura.
+    """
+    portal = obter_portal(portal_nome)
+    prefixo = portal.prefixo_arquivo(tipo)
+    arquivo = Path(config.OUTPUT_DIR) / f"{prefixo}_historico.csv"
+    if not arquivo.exists():
+        print(f"Sem histórico em {arquivo}.")
+        return
+
+    st = storage.Client(project=config.PROJECT_ID)
+    bq = bigquery.Client(project=config.PROJECT_ID)
+    stage = f"raw_{portal.nome}_{tipo}_hist_stage"
+    _ensure_table(bq, HISTORICO_TABLE, HISTORICO_SCHEMA)
+    uri = _to_gcs(st, _alinhar_csv(arquivo, HISTORICO_SCHEMA), f"{portal.nome}/{tipo}/historico")
+    _load(bq, uri, stage, HISTORICO_SCHEMA, bigquery.WriteDisposition.WRITE_TRUNCATE)
+
+    cols = [f.name for f in HISTORICO_SCHEMA]
+    base = [c for c in _COLUNAS if c not in ("id_imovel", "ativo")]
+    set_cols = ",\n        ".join(f"T.{c} = IFNULL(S.{c}, T.{c})" for c in base)
+    bq.query(f"""
+    MERGE `{config.PROJECT_ID}.{config.DATASET_ID}.{HISTORICO_TABLE}` T
+    USING (
+      SELECT * FROM `{config.PROJECT_ID}.{config.DATASET_ID}.{stage}`
+      WHERE id_imovel IS NOT NULL
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY id_imovel ORDER BY data_ultima_captura DESC) = 1
+    ) S
+    ON T.id_imovel = S.id_imovel
+    WHEN MATCHED THEN UPDATE SET
+        {set_cols},
+        T.ativo = S.ativo,
+        T.data_primeira_captura = LEAST(IFNULL(T.data_primeira_captura, S.data_primeira_captura),
+                                        IFNULL(S.data_primeira_captura, T.data_primeira_captura)),
+        T.data_ultima_captura = GREATEST(IFNULL(T.data_ultima_captura, S.data_ultima_captura),
+                                         IFNULL(S.data_ultima_captura, T.data_ultima_captura)),
+        T.data_ultima_execucao = IFNULL(S.data_ultima_execucao, T.data_ultima_execucao)
+    WHEN NOT MATCHED THEN INSERT ({", ".join(cols)})
+    VALUES ({", ".join(f"S.{c}" for c in cols)})
+    """).result()
+    print(f"Histórico carregado: {arquivo.name} → {HISTORICO_TABLE}")
+
+
 def subir(portal_nome: str, tipo: str) -> None:
     portal = obter_portal(portal_nome)
     prefixo = portal.prefixo_arquivo(tipo)
@@ -211,6 +306,7 @@ def subir(portal_nome: str, tipo: str) -> None:
     )
     _load(bq, full_uri_stage, STAGE_TABLE, schemas[STAGE_TABLE], bigquery.WriteDisposition.WRITE_APPEND)
     _merge_historico(bq, stage_scope)
+    _marcar_removidos(bq, stage_scope)
 
     eventos = [
         (f"{prefixo}_novos_*.csv", NOVOS_TABLE, EVENT_SCHEMA, "eventos/novos"),

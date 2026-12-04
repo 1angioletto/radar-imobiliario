@@ -1,0 +1,171 @@
+-- ─────────────────────────────────────────────────────────────────────────────
+-- vw_liquidez_bairros — termômetro de mercado por bairro (e por cidade)
+--
+-- Responde: "os imóveis desta região saem rápido ou ficam parados?"
+-- Uma linha por finalidade (venda/aluguel) × cidade × tipo × bairro, mais uma
+-- linha por cidade (nivel = 'cidade', bairro NULL) como referência.
+--
+-- Executar ANTES de 01_vw_oportunidades_web.sql (que usa esta view no score).
+-- Também roda em DuckDB no modo local do backend (traduzido com sqlglot).
+--
+-- ── Métricas ─────────────────────────────────────────────────────────────────
+-- estoque_ativo              anúncios no ar na última coleta
+-- idade_mediana_estoque      há quantos dias, na mediana, os ativos estão no ar
+-- saidas_90d                 anúncios que saíram do ar (vendido/alugado ou
+--                            retirado) detectados nos últimos 90 dias.
+--                            Re-anúncio NÃO conta: se há um ativo com a mesma
+--                            chave (bairro, área, quartos, banheiros, vagas),
+--                            o imóvel só trocou de anúncio.
+-- tempo_mediano_ate_sair     dias entre publicação e a última vez visto
+-- meses_de_estoque           estoque ÷ saídas por mês (padrão do mercado:
+--                            < 3 quente · 3–6 equilibrado · > 6 frio)
+--
+-- ── Índice de aquecimento (0–100) e método ───────────────────────────────────
+-- 'giro'  (precisa de ≥ 6 coletas nos últimos 90 dias e ≥ 5 saídas):
+--         60% meses de estoque (≤ 2 → 100, ≥ 12 → 0)
+--         40% tempo até sair   (≤ 30 dias → 100, ≥ 180 → 0)
+-- 'idade do estoque' (fallback, funciona com 1 coleta):
+--         idade mediana do bairro ÷ idade mediana da cidade
+--         (metade da cidade → 100, igual → 50, 1,5× → 0)
+-- Termômetro: ≥ 65 Quente · ≥ 40 Morno · < 40 Frio · < 5 anúncios: Amostra pequena
+-- ─────────────────────────────────────────────────────────────────────────────
+
+CREATE OR REPLACE VIEW `radar-imobiliario.real_estate.vw_liquidez_bairros` AS
+WITH base AS (
+  SELECT
+    id_imovel,
+    IF(LOWER(TRIM(finalidade)) = 'aluguel', 'aluguel', 'venda') AS finalidade,
+    TRIM(cidade) AS cidade,
+    LOWER(TRIM(tipo_imovel)) AS tipo_imovel,
+    IF(REGEXP_CONTAINS(LOWER(bairro), r'(à|a) venda|para venda|dormit|quartos?\b|^casa |^terreno'),
+       NULL, NULLIF(TRIM(bairro), '')) AS bairro,
+    IFNULL(ativo, TRUE) AS ativo,
+    COALESCE(data_publicacao, data_primeira_captura, data_coleta) AS data_entrada,
+    data_ultima_captura,
+    -- detecção da saída: quando a coleta percebeu que o anúncio sumiu
+    CAST(IFNULL(data_ultima_execucao, CAST(data_ultima_captura AS DATETIME)) AS DATE) AS data_deteccao,
+    CONCAT(
+      IFNULL(LOWER(TRIM(bairro)), ''), '|',
+      CAST(CAST(ROUND(IFNULL(area_total_m2, 0)) AS INT64) AS STRING), '|',
+      IFNULL(CAST(quartos AS STRING), ''), '|',
+      IFNULL(CAST(banheiros AS STRING), ''), '|',
+      IFNULL(CAST(vagas_garagem AS STRING), '')
+    ) AS chave
+  FROM `radar-imobiliario.real_estate.raw_olx_historico`
+  WHERE preco_anunciado > 0 AND cidade IS NOT NULL
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY id_imovel ORDER BY data_ultima_captura DESC) = 1
+),
+
+-- "hoje" de cada mercado = data da última coleta (não a data do relógio):
+-- se a coleta atrasar, as janelas não ficam vazias.
+mercado AS (
+  SELECT
+    finalidade, cidade, tipo_imovel,
+    MAX(data_ultima_captura) AS data_ref,
+    COUNT(DISTINCT data_ultima_captura) AS coletas_total
+  FROM base
+  GROUP BY finalidade, cidade, tipo_imovel
+),
+
+coletas_recentes AS (
+  SELECT b.finalidade, b.cidade, b.tipo_imovel, COUNT(DISTINCT b.data_ultima_captura) AS coletas_90d
+  FROM base b
+  JOIN mercado m USING (finalidade, cidade, tipo_imovel)
+  WHERE b.data_ultima_captura >= DATE_SUB(m.data_ref, INTERVAL 90 DAY)
+  GROUP BY b.finalidade, b.cidade, b.tipo_imovel
+),
+
+chaves_ativas AS (
+  SELECT DISTINCT finalidade, cidade, tipo_imovel, chave FROM base WHERE ativo
+),
+
+eventos AS (
+  SELECT
+    b.*,
+    m.data_ref,
+    NOT b.ativo AND ca.chave IS NULL AS saiu,
+    DATE_DIFF(m.data_ref, b.data_entrada, DAY) AS idade_dias,
+    DATE_DIFF(b.data_ultima_captura, b.data_entrada, DAY) AS dias_ate_sair,
+    b.data_deteccao >= DATE_SUB(m.data_ref, INTERVAL 90 DAY) AS na_janela
+  FROM base b
+  JOIN mercado m USING (finalidade, cidade, tipo_imovel)
+  LEFT JOIN chaves_ativas ca
+    ON ca.finalidade = b.finalidade AND ca.cidade = b.cidade
+   AND ca.tipo_imovel = b.tipo_imovel AND ca.chave = b.chave
+),
+
+-- agregação por bairro e por cidade (bairro NULL = cidade inteira)
+agregado AS (
+  SELECT
+    'bairro' AS nivel, finalidade, cidade, tipo_imovel, bairro,
+    COUNTIF(ativo) AS estoque_ativo,
+    APPROX_QUANTILES(IF(ativo, idade_dias, NULL), 2)[OFFSET(1)] AS idade_mediana_estoque,
+    COUNTIF(saiu AND na_janela) AS saidas_90d,
+    APPROX_QUANTILES(IF(saiu AND na_janela, dias_ate_sair, NULL), 2)[OFFSET(1)] AS tempo_mediano_ate_sair
+  FROM eventos
+  WHERE bairro IS NOT NULL
+  GROUP BY finalidade, cidade, tipo_imovel, bairro
+  UNION ALL
+  SELECT
+    'cidade' AS nivel, finalidade, cidade, tipo_imovel, CAST(NULL AS STRING) AS bairro,
+    COUNTIF(ativo),
+    APPROX_QUANTILES(IF(ativo, idade_dias, NULL), 2)[OFFSET(1)],
+    COUNTIF(saiu AND na_janela),
+    APPROX_QUANTILES(IF(saiu AND na_janela, dias_ate_sair, NULL), 2)[OFFSET(1)]
+  FROM eventos
+  GROUP BY finalidade, cidade, tipo_imovel
+),
+
+com_cidade AS (
+  SELECT
+    a.*,
+    c.idade_mediana_estoque AS idade_mediana_cidade,
+    IFNULL(r.coletas_90d, 0) AS coletas_90d,
+    m.data_ref,
+    IF(a.saidas_90d > 0, ROUND(a.estoque_ativo / (a.saidas_90d / 3), 1), NULL) AS meses_de_estoque,
+    IFNULL(r.coletas_90d, 0) >= 6 AND a.saidas_90d >= 5 AS usa_giro
+  FROM agregado a
+  JOIN mercado m USING (finalidade, cidade, tipo_imovel)
+  LEFT JOIN coletas_recentes r USING (finalidade, cidade, tipo_imovel)
+  LEFT JOIN agregado c
+    ON c.nivel = 'cidade' AND c.finalidade = a.finalidade
+   AND c.cidade = a.cidade AND c.tipo_imovel = a.tipo_imovel
+),
+
+indice AS (
+  SELECT
+    *,
+    CASE
+      WHEN usa_giro THEN ROUND(100 * (
+        0.6 * LEAST(GREATEST((12 - IFNULL(meses_de_estoque, 12)) / 10, 0), 1)
+        + 0.4 * LEAST(GREATEST((180 - IFNULL(tempo_mediano_ate_sair, 180)) / 150, 0), 1)
+      ))
+      WHEN idade_mediana_cidade > 0 AND idade_mediana_estoque IS NOT NULL THEN ROUND(100 *
+        LEAST(GREATEST(1.5 - idade_mediana_estoque / idade_mediana_cidade, 0), 1))
+    END AS indice_aquecimento
+  FROM com_cidade
+)
+
+SELECT
+  nivel,
+  finalidade,
+  cidade,
+  tipo_imovel,
+  bairro,
+  estoque_ativo,
+  idade_mediana_estoque,
+  idade_mediana_cidade,
+  saidas_90d,
+  tempo_mediano_ate_sair,
+  meses_de_estoque,
+  coletas_90d,
+  data_ref,
+  IF(usa_giro, 'giro', 'idade do estoque') AS metodo,
+  indice_aquecimento,
+  CASE
+    WHEN estoque_ativo + saidas_90d < 5 OR indice_aquecimento IS NULL THEN 'Amostra pequena'
+    WHEN indice_aquecimento >= 65 THEN 'Quente'
+    WHEN indice_aquecimento >= 40 THEN 'Morno'
+    ELSE 'Frio'
+  END AS termometro
+FROM indice;

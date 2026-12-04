@@ -305,7 +305,7 @@ def coletar(
 
         browser.close()
 
-    current_rows, quarentena, problemas = validar(current_rows)
+    current_rows, quarentena, problemas = validar(current_rows, config.decompor_tipo(tipo)[1])
     out = config.OUTPUT_DIR
     if quarentena:
         save_csv(quarentena, out / f"{prefixo}_quarentena_{ts_arquivo}.csv")

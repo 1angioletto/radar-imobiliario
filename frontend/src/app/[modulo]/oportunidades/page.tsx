@@ -8,23 +8,20 @@ import { Button, EstadoErro, EstadoVazio, PageHeader } from "@/components/ui/pri
 import { cn } from "@/lib/cn";
 import { useFiltros } from "@/lib/filtros";
 import { num } from "@/lib/format";
+import { MODULOS } from "@/lib/modulos";
 import { useImoveis } from "@/lib/queries";
 
-const ORDENS = [
-  { valor: "score", rotulo: "Maior score" },
-  { valor: "desconto", rotulo: "Maior desconto" },
-  { valor: "preco_asc", rotulo: "Menor preço" },
-  { valor: "preco_desc", rotulo: "Maior preço" },
-] as const;
+const TODAS_ORDENS = ["score", "desconto", "rentabilidade", "preco_asc", "preco_desc"] as const;
 
 const POR_PAGINA = 24;
 
 export default function Oportunidades() {
-  const { filtros } = useFiltros();
+  const { filtros, modulo } = useFiltros();
+  const cfg = MODULOS[modulo];
   const [{ busca, ordenar, page }, setQ] = useQueryStates(
     {
       busca: parseAsString.withDefault(""),
-      ordenar: parseAsStringLiteral(ORDENS.map((o) => o.valor)).withDefault("score"),
+      ordenar: parseAsStringLiteral(TODAS_ORDENS).withDefault("score"),
       page: parseAsInteger.withDefault(1),
     },
     { history: "replace" },
@@ -44,7 +41,11 @@ export default function Oportunidades() {
     setQ({ page: null });
   }, [filtrosChave, setQ]);
 
-  const { data, error, isPlaceholderData, refetch } = useImoveis(filtros, { page, pageSize: POR_PAGINA, ordenar, busca });
+  const { data, error, isPlaceholderData, refetch } = useImoveis(filtros, {
+    page, pageSize: POR_PAGINA, busca,
+    // ordenação que não existe no módulo (ex.: rentabilidade no aluguel) cai no score
+    ordenar: cfg.ordens.some((o) => o.valor === ordenar) ? ordenar : "score",
+  });
 
   const irPara = (p: number) => {
     setQ({ page: p > 1 ? p : null });
@@ -54,7 +55,7 @@ export default function Oportunidades() {
   return (
     <div className="space-y-6">
       <PageHeader
-        titulo="Oportunidades"
+        titulo={`Oportunidades · ${cfg.rotulo}`}
         sub={data ? `${num(data.total)} imóveis encontrados` : "Buscando imóveis..."}
       />
 
@@ -69,7 +70,7 @@ export default function Oportunidades() {
           />
         </label>
         <div className="flex gap-1 overflow-x-auto rounded-xl border bg-surface p-1">
-          {ORDENS.map((o) => (
+          {cfg.ordens.map((o) => (
             <button
               key={o.valor}
               onClick={() => setQ({ ordenar: o.valor === "score" ? null : o.valor, page: null })}

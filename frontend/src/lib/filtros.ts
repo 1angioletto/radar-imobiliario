@@ -1,7 +1,14 @@
 "use client";
 
+import { useParams } from "next/navigation";
 import { parseAsArrayOf, parseAsInteger, parseAsString, useQueryStates } from "nuqs";
-import type { Filtros } from "@/types";
+import type { Filtros, Modulo } from "@/types";
+
+/** Módulo atual vem da rota: /venda/... ou /aluguel/... */
+export function useModulo(): Modulo {
+  const { modulo } = useParams<{ modulo?: string }>();
+  return modulo === "aluguel" ? "aluguel" : "venda";
+}
 
 /** Filtros globais vivem na URL: links compartilháveis e voltar/avançar funcionam. */
 export const parsersFiltros = {
@@ -15,8 +22,10 @@ export const parsersFiltros = {
 
 export function useFiltros() {
   const [q, setQ] = useQueryStates(parsersFiltros, { history: "replace" });
+  const modulo = useModulo();
 
   const filtros: Filtros = {
+    modulo,
     cidades: q.cidades,
     bairros: q.bairros,
     tipos: q.tipos,
@@ -32,7 +41,7 @@ export function useFiltros() {
   const limpar = () =>
     setQ({ cidades: null, bairros: null, tipos: null, classificacoes: null, score: null, desconto: null });
 
-  return { filtros, q, setQ, ativos, limpar };
+  return { filtros, q, setQ, ativos, limpar, modulo };
 }
 
 /** Imóvel aberto no painel de detalhe (?imovel=ID) — também compartilhável. */

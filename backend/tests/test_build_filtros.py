@@ -7,7 +7,15 @@ def test_sem_filtros_gera_apenas_params_base():
     clausulas, params = _build_filtros(Filtros())
     assert clausulas == ""
     nomes = {p.name for p in params}
-    assert nomes == {"preco_minimo", "aluguel_regex"}
+    assert nomes == {"preco_minimo", "finalidade", "aluguel_regex"}
+
+
+def test_modulo_define_finalidade_e_preco_minimo():
+    _, venda = _build_filtros(Filtros())
+    _, aluguel = _build_filtros(Filtros(modulo="aluguel"))
+    valor = lambda ps, n: next(p.value for p in ps if p.name == n)
+    assert valor(venda, "finalidade") == "venda" and valor(venda, "preco_minimo") == 30000
+    assert valor(aluguel, "finalidade") == "aluguel" and valor(aluguel, "preco_minimo") == 300
 
 
 def test_filtros_completos_geram_clausulas_e_params():
@@ -36,4 +44,4 @@ def test_busca_escapa_regex():
 
 
 def test_ordenacoes_validas():
-    assert set(ORDENACOES) == {"score", "desconto", "preco_asc", "preco_desc"}
+    assert set(ORDENACOES) == {"score", "desconto", "preco_asc", "preco_desc", "rentabilidade"}

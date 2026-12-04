@@ -14,14 +14,20 @@ from typing import Optional
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+from .. import config
 from ..comum import parsing as p
 from ..comum.dados_embutidos import objetos_com_campo
 from .base import PortalBase
 
+# (categoria, finalidade) → trecho do path da OLX
 CAMINHOS_TIPO = {
-    "casas": "imoveis/venda/casas",
-    "terrenos": "imoveis/terrenos/lotes/compra",
+    ("casas", "venda"): "imoveis/venda/casas",
+    ("casas", "aluguel"): "imoveis/aluguel/casas",
+    ("apartamentos", "venda"): "imoveis/venda/apartamentos",
+    ("apartamentos", "aluguel"): "imoveis/aluguel/apartamentos",
+    ("terrenos", "venda"): "imoveis/terrenos/lotes/compra",
 }
+TIPO_IMOVEL = {"casas": "casa", "apartamentos": "apartamento", "terrenos": "terreno"}
 
 PADROES_BLOQUEADOS = [
     "/account", "/chat", "/favoritos", "/ajuda", "/anunciar",
@@ -31,12 +37,14 @@ PADROES_BLOQUEADOS = [
 
 PALAVRAS_TIPO = {
     "casas": ["casa"],
+    "apartamentos": ["apartamento", "apto"],
     "terrenos": ["terreno", "lote"],
 }
 
 # Trechos aceitos em `categoryName` (normalizado) por tipo coletado.
 CATEGORIAS_TIPO = {
     "casas": ["casa"],
+    "apartamentos": ["apartamento"],
     "terrenos": ["terreno", "lote"],
 }
 
@@ -101,7 +109,8 @@ class PortalOlx(PortalBase):
     experimental = False
 
     def url_listagem(self, cidade: dict, tipo: str, pagina: int) -> str:
-        base = f"https://www.olx.com.br/{CAMINHOS_TIPO[tipo]}/{cidade['olx_regiao']}/{cidade['slug']}"
+        caminho = CAMINHOS_TIPO[config.decompor_tipo(tipo)]
+        base = f"https://www.olx.com.br/{caminho}/{cidade['olx_regiao']}/{cidade['slug']}"
         if pagina <= 1:
             return base
         return f"{base}?o={pagina}"
@@ -118,7 +127,7 @@ class PortalOlx(PortalBase):
         if low.rstrip("/") == base:
             return False
 
-        palavras = PALAVRAS_TIPO[tipo]
+        palavras = PALAVRAS_TIPO[config.decompor_tipo(tipo)[0]]
         if re.search(r"-\d{6,}", low) and any(palavra in low for palavra in palavras):
             return True
         if any(f"/{palavra}" in low or f"{palavra}-" in low for palavra in palavras) and re.search(
@@ -142,7 +151,8 @@ class PortalOlx(PortalBase):
         info["brutos"] = len(anuncios)
 
         cidade_alvo = p.normalize_for_match(cidade["nome"])
-        palavras = CATEGORIAS_TIPO[tipo]
+        categoria_alvo, finalidade_alvo = config.decompor_tipo(tipo)
+        palavras = CATEGORIAS_TIPO[categoria_alvo]
         hoje = datetime.now().date().isoformat()
         linhas = []
 
@@ -169,6 +179,9 @@ class PortalOlx(PortalBase):
 
             tipo_negocio = p.normalize_for_match(valor("real_estate_type"))
             finalidade = "aluguel" if tipo_negocio.startswith("aluguel") else "venda"
+            if tipo_negocio and finalidade != finalidade_alvo:
+                info[f"finalidade:{finalidade}"] += 1
+                continue
 
             area = p.parse_area(valor("size"))
             rotulo_area = p.normalize_for_match((props.get("size") or {}).get("label"))
@@ -187,7 +200,7 @@ class PortalOlx(PortalBase):
                 "id_imovel": str(ad["listId"]),
                 "titulo": p.clean_text(ad.get("subject"))[:250],
                 "descricao": "",  # só vem na página do anúncio (enriquecimento opcional)
-                "tipo_imovel": "terreno" if tipo == "terrenos" else "casa",
+                "tipo_imovel": TIPO_IMOVEL[categoria_alvo],
                 "finalidade": finalidade,
                 "preco_anunciado": p.parse_price(ad.get("priceValue") or ad.get("price") or ""),
                 "condominio": p.parse_price(valor("condominio")),
@@ -238,6 +251,10 @@ class PortalOlx(PortalBase):
         return extrair_detalhe_initial_data(page.content())
 
     def prefixo_arquivo(self, tipo: str) -> str:
-        # Compatibilidade com os scripts de upload legados:
-        # casas → imoveis_olx_casas_*  |  terrenos → imoveis_olx_*
-        return "imoveis_olx_casas" if tipo == "casas" else "imoveis_olx"
+        # Prefixos legados mantidos: casas → imoveis_olx_casas_*,
+        # terrenos → imoveis_olx_*. Alvos novos: imoveis_olx_<alvo>_*.
+        if tipo == "casas":
+            return "imoveis_olx_casas"
+        if tipo == "terrenos":
+            return "imoveis_olx"
+        return f"imoveis_olx_{tipo}"

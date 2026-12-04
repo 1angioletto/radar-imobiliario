@@ -3,6 +3,7 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
+import { TermometroBairros } from "@/components/charts/TermometroBairros";
 import { Card, CardHeader, EstadoErro, EstadoVazio, PageHeader, Skeleton } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import { useFiltros } from "@/lib/filtros";
@@ -42,7 +43,9 @@ export default function Regioes() {
 
   return (
     <div className="space-y-6">
-      <PageHeader titulo="Regiões" sub="Onde estão os bairros com mais desconto e melhor score" />
+      <PageHeader titulo="Regiões" sub="Bairros mais procurados, com mais desconto e melhor score" />
+
+      <TermometroBairros />
 
       <Card className="pb-2">
         <CardHeader titulo="Matriz de bairros" sub="Canto superior direito = mais desconto e maior score · tamanho = nº de imóveis · clique para filtrar" />

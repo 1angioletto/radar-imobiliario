@@ -1,5 +1,5 @@
 """Modelos Pydantic (contrato da API)."""
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 class Filtros(BaseModel):
     """Filtros aceitos em todos os endpoints de leitura."""
 
+    # Módulo do produto: cada um é comparado só com anúncios da mesma finalidade
+    modulo: Literal["venda", "aluguel"] = "venda"
     cidades: list[str] = Field(default_factory=list)
     bairros: list[str] = Field(default_factory=list)
     tipos: list[str] = Field(default_factory=list)
@@ -49,6 +51,10 @@ class Imovel(BaseModel):
     sinal_negociacao: Optional[str] = None
     preco_anterior: Optional[float] = None
     data_publicacao: Optional[str] = None
+    finalidade: Optional[str] = None
+    aluguel_estimado: Optional[float] = None
+    rentabilidade_bruta_pct: Optional[float] = None
+    criterio_aluguel: Optional[str] = None
 
 
 class ComposicaoScore(BaseModel):
@@ -70,6 +76,10 @@ class ImovelDetalhe(Imovel):
     condominio: Optional[float] = None
     iptu: Optional[float] = None
     composicao_score: ComposicaoScore = Field(default_factory=ComposicaoScore)
+    indice_aquecimento_bairro: Optional[float] = None
+    idade_estoque_bairro: Optional[float] = None
+    tempo_ate_sair_bairro: Optional[float] = None
+    metodo_liquidez: Optional[str] = None
     comparaveis: list[Imovel] = Field(default_factory=list)
 
 
@@ -90,6 +100,8 @@ class Kpis(BaseModel):
     possiveis_duplicados: int
     oportunidades_fortes: int = 0
     preco_m2_medio: Optional[float] = None
+    preco_mediano: Optional[float] = None
+    rentabilidade_media: Optional[float] = None
 
 
 class CidadeAgg(BaseModel):
@@ -112,6 +124,23 @@ class BairroAgg(BaseModel):
     preco_m2_medio: Optional[float] = None
     preco_medio: Optional[float] = None
     possiveis_duplicados: int = 0
+
+
+class LiquidezBairro(BaseModel):
+    nivel: str
+    cidade: str
+    tipo_imovel: str
+    bairro: Optional[str] = None
+    estoque_ativo: int = 0
+    idade_mediana_estoque: Optional[float] = None
+    idade_mediana_cidade: Optional[float] = None
+    saidas_90d: int = 0
+    tempo_mediano_ate_sair: Optional[float] = None
+    meses_de_estoque: Optional[float] = None
+    coletas_90d: int = 0
+    metodo: Optional[str] = None
+    indice_aquecimento: Optional[float] = None
+    termometro: Optional[str] = None
 
 
 class Facets(BaseModel):

@@ -7,12 +7,20 @@ import { Card, PageHeader } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { useFiltros } from "@/lib/filtros";
 
-const SUGESTOES = [
-  "Quais são os 5 melhores imóveis para comprar agora e por quê?",
-  "Quais bairros têm mais desconto em relação ao mercado?",
-  "Onde há sinais fortes de negociação (queda de preço, muito tempo anunciado)?",
-  "Monte uma estratégia para investir até R$ 500 mil.",
-];
+const SUGESTOES = {
+  venda: [
+    "Quais são os 5 melhores imóveis para comprar agora e por quê?",
+    "Quais bairros têm mais desconto em relação ao mercado?",
+    "Onde há sinais fortes de negociação (queda de preço, muito tempo anunciado)?",
+    "Monte uma estratégia para investir até R$ 500 mil.",
+  ],
+  aluguel: [
+    "Quais aluguéis estão mais abaixo do valor de mercado?",
+    "Qual o aluguel mediano por bairro para uma casa de 3 quartos?",
+    "Em quais bairros os imóveis demoram mais para alugar?",
+    "Quanto cobrar de aluguel numa casa de 120 m² no Centro?",
+  ],
+};
 
 type Msg = { papel: "user" | "ia"; texto: string; modelo?: string | null };
 
@@ -35,8 +43,10 @@ function Texto({ texto }: { texto: string }) {
 }
 
 export default function AnalistaIA() {
-  const { filtros, ativos } = useFiltros();
+  const { filtros, ativos, modulo } = useFiltros();
   const [msgs, setMsgs] = useState<Msg[]>([]);
+  // conversa nova ao trocar de módulo: o contexto de dados é outro
+  useEffect(() => setMsgs([]), [modulo]);
   const [texto, setTexto] = useState("");
   const fim = useRef<HTMLDivElement>(null);
 
@@ -65,7 +75,7 @@ export default function AnalistaIA() {
 
       {msgs.length === 0 && (
         <div className="grid gap-3 sm:grid-cols-2">
-          {SUGESTOES.map((s) => (
+          {SUGESTOES[modulo].map((s) => (
             <button key={s} onClick={() => enviar(s)} className="rounded-2xl border bg-surface p-4 text-left text-sm shadow-card transition hover:border-brand/40">
               <Sparkles size={15} className="mb-2 text-brand-strong dark:text-brand" />
               {s}

@@ -76,8 +76,17 @@ cd backend && pytest
 
 ## BigQuery: criar/restaurar
 
-A lógica de oportunidades (preço/m² vs. mediana, duplicados, score,
-classificação) está versionada em `infra/bigquery/00_vw_oportunidades_web.sql`.
+A lógica está versionada em `infra/bigquery/`, na ordem de execução:
+
+| Arquivo | O que faz |
+|---|---|
+| `00_vw_liquidez_bairros.sql` | Termômetro por bairro: idade do estoque, saídas, tempo até sair, meses de estoque → Quente/Morno/Frio |
+| `01_vw_oportunidades_web.sql` | Preço/m² vs. mediana (venda e aluguel separados), duplicados, rentabilidade estimada, score e classificação |
+| `02_materializar_oportunidades.sql` | Congela a view em `tb_oportunidades_web` (o app lê daqui) |
+
+O termômetro usa **idade do estoque** enquanto há poucas coletas e passa sozinho
+para **giro** (saídas/mês, tempo até sair) com ≥ 6 coletas em 90 dias — por isso
+a coleta precisa ser diária.
 
 ⚠️ Em modo **sandbox** (projeto sem faturamento) o BigQuery apaga tabelas após
 60 dias. Ative o faturamento e remova a expiração do dataset:
@@ -87,9 +96,13 @@ bq update --default_table_expiration 0 --default_partition_expiration 0 radar-im
 Depois, recrie tudo:
 ```bash
 cd pipelines
-python -m radar_pipeline subir --portal olx --tipo casas      # cria raw_olx_historico
+python -m radar_pipeline subir --portal olx --tipo casas --historico   # passado (ativos + inativos)
+python -m radar_pipeline subir --portal olx --tipo casas      # última coleta (marca removidos)
 python -m radar_pipeline subir --portal olx --tipo terrenos
-bq query --use_legacy_sql=false < ../infra/bigquery/00_vw_oportunidades_web.sql
+python -m radar_pipeline subir --portal olx --tipo casas_aluguel
+python -m radar_pipeline subir --portal olx --tipo apartamentos_aluguel
+bq query --use_legacy_sql=false < ../infra/bigquery/00_vw_liquidez_bairros.sql
+bq query --use_legacy_sql=false < ../infra/bigquery/01_vw_oportunidades_web.sql
 python -m radar_pipeline materializar                          # tb_oportunidades_web
 ```
 
@@ -128,7 +141,7 @@ A service account do serviço `radar-api` precisa dos papéis **BigQuery Data Vi
 
 Três camadas mantêm as respostas rápidas:
 
-1. **Tabela materializada** — rode `infra/bigquery/01_materializar_oportunidades.sql` como consulta programada no BigQuery (sugestão: a cada 6h) e aponte `RADAR_VIEW_OPORTUNIDADES=tb_oportunidades_web`. Sem isso, cada consulta recalcula a view inteira.
+1. **Tabela materializada** — rode `infra/bigquery/02_materializar_oportunidades.sql` como consulta programada no BigQuery (sugestão: a cada 6h) e aponte `RADAR_VIEW_OPORTUNIDADES=tb_oportunidades_web`. Sem isso, cada consulta recalcula a view inteira.
 2. **Cache TTL (1h)** — resultados de cada combinação de filtros ficam em memória.
 3. **Warmup em background** — no boot e a cada ~54 min, o backend refaz as consultas sem filtro com refresh forçado, então o cache nunca expira "na mão" do usuário.
 

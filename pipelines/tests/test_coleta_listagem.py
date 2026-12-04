@@ -99,10 +99,45 @@ def test_listagem_descarta_outras_cidades_e_categorias():
     assert info["categoria:Apartamentos"] == 1
 
 
-def test_listagem_marca_aluguel():
+def test_aluguel_na_listagem_de_venda_e_descartado():
     html = _html_listagem([_ad(9, tipo="Aluguel - casa em rua pública")])
-    linhas, _ = PortalOlx().extrair_anuncios_listagem(html, BOITUVA, "casas")
-    assert linhas[0]["finalidade"] == "aluguel"
+    linhas, info = PortalOlx().extrair_anuncios_listagem(html, BOITUVA, "casas")
+    assert linhas == [] and info["finalidade:aluguel"] == 1
+
+
+def test_listagem_de_aluguel():
+    html = _html_listagem([
+        _ad(10, preco="R$ 2.500", tipo="Aluguel - casa em rua pública"),
+        _ad(11, tipo="Venda - casa em rua pública"),
+    ])
+    linhas, info = PortalOlx().extrair_anuncios_listagem(html, BOITUVA, "casas_aluguel")
+    assert [l["id_imovel"] for l in linhas] == ["10"]
+    assert linhas[0]["finalidade"] == "aluguel" and linhas[0]["preco_anunciado"] == 2500.0
+    assert linhas[0]["tipo_imovel"] == "casa"
+    assert info["finalidade:venda"] == 1
+
+
+def test_apartamentos_e_urls_por_alvo():
+    o = PortalOlx()
+    html = _html_listagem([_ad(12, categoria="Apartamentos", tipo="Aluguel - apartamento padrão")])
+    linhas, _ = o.extrair_anuncios_listagem(html, BOITUVA, "apartamentos_aluguel")
+    assert linhas[0]["tipo_imovel"] == "apartamento"
+    assert "/imoveis/aluguel/apartamentos/" in o.url_listagem(BOITUVA, "apartamentos_aluguel", 1)
+    assert "/imoveis/venda/casas/" in o.url_listagem(BOITUVA, "casas", 2)
+    assert o.prefixo_arquivo("casas") == "imoveis_olx_casas"
+    assert o.prefixo_arquivo("terrenos") == "imoveis_olx"
+    assert o.prefixo_arquivo("casas_aluguel") == "imoveis_olx_casas_aluguel"
+
+
+def test_validacao_de_aluguel_usa_faixas_mensais():
+    linhas = [
+        _linha(id_imovel="ok", finalidade="aluguel", preco_anunciado=2500.0, area_total_m2=120.0),
+        _linha(id_imovel="venda_perdida", finalidade="venda", preco_anunciado=2500.0),
+        _linha(id_imovel="caro_demais", finalidade="aluguel", preco_anunciado=900_000.0),
+    ]
+    validas, quarentena, _ = validar(linhas, "aluguel")
+    assert [l["id_imovel"] for l in validas] == ["ok"]
+    assert {q["id_imovel"] for q in quarentena} == {"venda_perdida", "caro_demais"}
 
 
 DEBUG_HTML = sorted((Path(__file__).resolve().parent.parent / "debug").glob("debug_olx_boituva_*.html"))
@@ -141,6 +176,7 @@ def test_validacao_quarentena_e_saneamento():
     ids_validos = {l["id_imovel"] for l in validas}
     assert ids_validos == {"ok", "area_10", "falsa_queda"}
     assert {q["id_imovel"] for q in quarentena} == {"aluguel", "sem_preco", "parcela"}
+    assert next(q for q in quarentena if q["id_imovel"] == "aluguel")["motivo_quarentena"] == "finalidade_aluguel"
     assert next(l for l in validas if l["id_imovel"] == "area_10")["area_total_m2"] is None
     assert next(l for l in validas if l["id_imovel"] == "falsa_queda")["preco_anterior"] is None
     assert problemas["area_suspeita"] == 1

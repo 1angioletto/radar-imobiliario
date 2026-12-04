@@ -15,11 +15,14 @@ export const useBairros = (f: Filtros) =>
 export const useImoveis = (f: Filtros, o: { page: number; pageSize: number; ordenar: Ordenacao; busca: string }) =>
   useQuery({ queryKey: ["imoveis", f, o], queryFn: () => api.imoveis(f, o), placeholderData: keepPreviousData });
 
+export const useLiquidez = (f: Filtros) =>
+  useQuery({ queryKey: ["liquidez", f], queryFn: () => api.liquidez(f), placeholderData: keepPreviousData });
+
 export const useMapa = (f: Filtros) =>
   useQuery({ queryKey: ["mapa", f], queryFn: () => api.mapa(f), placeholderData: keepPreviousData });
 
-export const useFacets = () =>
-  useQuery({ queryKey: ["facets"], queryFn: api.facets, staleTime: 30 * 60_000 });
+export const useFacets = (modulo: string) =>
+  useQuery({ queryKey: ["facets", modulo], queryFn: () => api.facets(modulo), staleTime: 30 * 60_000 });
 
 export const useImovel = (id: string | null) =>
   useQuery({ queryKey: ["imovel", id], queryFn: () => api.imovel(id!), enabled: !!id });

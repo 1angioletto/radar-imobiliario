@@ -6,7 +6,7 @@ sem BigQuery (ou quando o BigQuery está indisponível).
 Como funciona:
 1. Carrega os `*_historico.csv` do pipeline em `raw_olx_historico`, com os
    mesmos tipos do BigQuery (upload.py → HISTORICO_SCHEMA).
-2. Lê `infra/bigquery/00_vw_oportunidades_web.sql` — a definição oficial da
+2. Lê `infra/bigquery/01_vw_oportunidades_web.sql` — a definição oficial da
    lógica — e traduz para DuckDB com sqlglot. Materializa em
    `tb_oportunidades_web`.
 3. Cada consulta do backend (escrita em SQL do BigQuery) é traduzida na hora.
@@ -32,7 +32,11 @@ logger = logging.getLogger(__name__)
 _settings = get_settings()
 
 RAIZ = Path(__file__).resolve().parents[3]
-SQL_VIEW = RAIZ / "infra" / "bigquery" / "00_vw_oportunidades_web.sql"
+# Views oficiais, na ordem de criação (a de oportunidades usa a de liquidez)
+SQL_VIEWS = [
+    RAIZ / "infra" / "bigquery" / "00_vw_liquidez_bairros.sql",
+    RAIZ / "infra" / "bigquery" / "01_vw_oportunidades_web.sql",
+]
 
 # Mesmos tipos do HISTORICO_SCHEMA em pipelines/radar_pipeline/upload.py
 SCHEMA_RAW = {
@@ -61,7 +65,7 @@ def _arquivos() -> list[str]:
 
 def _assinatura_atual(arquivos: list[str]) -> tuple:
     # o SQL da view entra na assinatura: editar a lógica recarrega na hora
-    return tuple((f, os.path.getmtime(f)) for f in [*arquivos, str(SQL_VIEW)])
+    return tuple((f, os.path.getmtime(f)) for f in [*arquivos, *map(str, SQL_VIEWS)])
 
 
 def _bq_para_duckdb(sql: str) -> str:
@@ -106,7 +110,8 @@ def _carregar(arquivos: list[str]) -> duckdb.DuckDBPyConnection:
         )
     con.execute("CREATE TABLE raw_olx_historico AS " + " UNION ALL ".join(partes))
 
-    con.execute(_bq_para_duckdb(SQL_VIEW.read_text(encoding="utf-8")))
+    for sql_view in SQL_VIEWS:
+        con.execute(_bq_para_duckdb(sql_view.read_text(encoding="utf-8")))
     con.execute("CREATE TABLE tb_oportunidades_web AS SELECT * FROM vw_oportunidades_web")
 
     n_raw = con.execute("SELECT COUNT(*) FROM raw_olx_historico").fetchone()[0]
@@ -133,6 +138,11 @@ def _conexao() -> duckdb.DuckDBPyConnection:
                 _con.close()
             _con, _assinatura = novo, assinatura
         return _con
+
+
+def garantir_atualizado() -> None:
+    """Recarrega os dados se algum CSV ou o SQL da view mudou."""
+    _conexao()
 
 
 def _valor_param(p) -> Any:

@@ -236,14 +236,15 @@ class PortalBase:
                 endereco = line
                 break
 
-        tipo_imovel = "terreno" if tipo == "terrenos" else "casa"
+        categoria = tipo.removesuffix("_aluguel")
+        tipo_imovel = {"terrenos": "terreno", "apartamentos": "apartamento"}.get(categoria, "casa")
 
         return {
             "id_imovel": self.id_anuncio(url),
             "titulo": p.clean_text(titulo)[:250],
             "descricao": p.clean_text(descricao)[:4000],
             "tipo_imovel": tipo_imovel,
-            "finalidade": "venda",
+            "finalidade": "aluguel" if tipo.endswith("_aluguel") else "venda",
             "preco_anunciado": preco,
             "condominio": p.parse_money_by_label("condom[ií]nio", full_text),
             "iptu": p.parse_money_by_label("iptu", full_text),

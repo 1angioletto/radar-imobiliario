@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     dataset: str = "real_estate"
     view_oportunidades: str = "vw_oportunidades_web"
     mart_bairros: str = "mart_bairros_inteligencia"
+    view_liquidez: str = "vw_liquidez_bairros"
 
     vertex_location: str = "us-central1"
     vertex_model: str = "gemini-2.5-flash"
@@ -38,6 +39,12 @@ class Settings(BaseSettings):
         if self.modo_local:
             return "`tb_oportunidades_web`"
         return f"`{self.project_id}.{self.dataset}.{self.view_oportunidades}`"
+
+    @property
+    def tabela_liquidez(self) -> str:
+        if self.modo_local:
+            return f"`{self.view_liquidez}`"
+        return f"`{self.project_id}.{self.dataset}.{self.view_liquidez}`"
 
     @property
     def tabela_bairros(self) -> str:

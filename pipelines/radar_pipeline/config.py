@@ -50,7 +50,23 @@ CIDADES = [
     {"nome": "Lagarto", "uf": "SE", "slug": "lagarto", "olx_regiao": "estado-se/sergipe/outras-cidades"},
 ]
 
-TIPOS = ["casas", "terrenos"]
+# Alvos de coleta: <categoria> (venda) ou <categoria>_aluguel.
+# O nome do alvo define prefixo de arquivo, tabela de stage e pasta no GCS.
+TIPOS = ["casas", "terrenos", "apartamentos", "casas_aluguel", "apartamentos_aluguel"]
+
+# Alvos rodados pelo `full` e pela DAG (os novos entram quando validados).
+TIPOS_ATIVOS = [
+    t.strip()
+    for t in os.getenv("RADAR_TIPOS_ATIVOS", "casas,terrenos").split(",")
+    if t.strip()
+]
+
+
+def decompor_tipo(tipo: str) -> tuple[str, str]:
+    """'casas_aluguel' → ('casas', 'aluguel'); 'terrenos' → ('terrenos', 'venda')."""
+    if tipo.endswith("_aluguel"):
+        return tipo[: -len("_aluguel")], "aluguel"
+    return tipo, "venda"
 
 # Portais rodados pelo comando `full` sem argumento e pela DAG do Airflow.
 # Os novos portais começam desligados até os seletores serem validados.

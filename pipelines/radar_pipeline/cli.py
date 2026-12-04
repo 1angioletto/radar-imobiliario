@@ -8,6 +8,7 @@ Exemplos:
     python -m radar_pipeline materializar
     python -m radar_pipeline full                     # portais ativos × tipos
     python -m radar_pipeline full --portal olx --tipo terrenos
+    python -m radar_pipeline coletar --portal olx --tipo casas_aluguel   # aluguel
 """
 import argparse
 
@@ -32,6 +33,10 @@ def _parser() -> argparse.ArgumentParser:
 
     ps = sub.add_parser("subir", help="Carrega o CSV mais recente no BigQuery")
     add_alvo(ps)
+    ps.add_argument(
+        "--historico", action="store_true",
+        help="Carrega o histórico local completo (ativos + inativos); uso único/retroativo",
+    )
 
     sub.add_parser("materializar", help="Rematerializa a tb_oportunidades_web")
 
@@ -62,9 +67,12 @@ def main() -> None:
         coletar(args.portal, args.tipo, cidades, headless=args.headless or None)
 
     elif args.comando == "subir":
-        from .upload import subir
+        from .upload import subir, subir_historico
 
-        subir(args.portal, args.tipo)
+        if args.historico:
+            subir_historico(args.portal, args.tipo)
+        else:
+            subir(args.portal, args.tipo)
 
     elif args.comando == "enriquecer":
         from .enriquecer import enriquecer
@@ -83,7 +91,7 @@ def main() -> None:
         from .upload import subir
 
         portais = [args.portal] if args.portal else config.PORTAIS_ATIVOS
-        tipos = [args.tipo] if args.tipo else config.TIPOS
+        tipos = [args.tipo] if args.tipo else config.TIPOS_ATIVOS
         cidades = args.cidades.split(",") if args.cidades else None
 
         for portal in portais:

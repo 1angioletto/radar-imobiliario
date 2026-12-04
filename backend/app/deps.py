@@ -1,5 +1,5 @@
 """Dependências compartilhadas dos endpoints."""
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import Query
 
@@ -7,6 +7,7 @@ from .schemas import Filtros
 
 
 def filtros_query(
+    modulo: Literal["venda", "aluguel"] = Query(default="venda"),
     cidades: list[str] = Query(default=[]),
     bairros: list[str] = Query(default=[]),
     tipos: list[str] = Query(default=[]),
@@ -16,6 +17,7 @@ def filtros_query(
     busca: Optional[str] = Query(default=None, max_length=120),
 ) -> Filtros:
     return Filtros(
+        modulo=modulo,
         cidades=cidades,
         bairros=bairros,
         tipos=tipos,

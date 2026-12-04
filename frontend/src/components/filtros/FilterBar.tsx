@@ -53,8 +53,8 @@ function FiltroFaixa({
 }
 
 export default function FilterBar() {
-  const { q, setQ, ativos, limpar } = useFiltros();
-  const { data: facets } = useFacets();
+  const { q, setQ, ativos, limpar, modulo } = useFiltros();
+  const { data: facets } = useFacets(modulo);
 
   return (
     <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 py-1 [scrollbar-width:none]">

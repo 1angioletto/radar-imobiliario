@@ -12,7 +12,7 @@
 --
 -- Ordem de execução no BigQuery:
 --   1. este arquivo (cria/atualiza a view)
---   2. 01_materializar_oportunidades.sql (congela em tb_oportunidades_web)
+--   2. 02_materializar_oportunidades.sql (congela em tb_oportunidades_web)
 --
 -- ── Regras ───────────────────────────────────────────────────────────────────
 -- Região de comparação: cidade + tipo + bairro quando o bairro tem ≥ 5
@@ -24,9 +24,15 @@
 --   preço        até 45  desconto vs. mediana, saturando em 40%
 --   queda        até 15  queda de preço anunciada, saturando em 20%
 --   tempo        até  5  dias anunciado, saturando em 180
---   liquidez     até 10  Alta 10 · Média 6 · Baixa 2 (qtd. anúncios no bairro)
+--   liquidez     até 10  termômetro do bairro (vw_liquidez_bairros):
+--                        Quente 10 · Morno 6 · Frio 2 · sem amostra 4
 --   dados        até 15  comparação por bairro (8) + ≥5 fotos (4) + quartos (3)
 --   duplicidade  até 10  menor preço entre similares 10 · único 7 · mais caro 0
+-- Venda e aluguel são comparados só entre si (aluguel = valor mensal).
+-- Rentabilidade (imóveis à venda): área × mediana do aluguel/m² do bairro
+--   (≥ 5 aluguéis; senão da cidade) × 12 ÷ preço. Fica NULL fora de 2–12% a.a.,
+--   acima de 1.000 m² ou quando o preço/m² está > 60% abaixo da região.
+-- rentabilidade_regiao_pct: aluguel/m² × 12 ÷ mediana da venda/m² da região.
 -- Classificação: desconto ≤ 0 → "Sem oportunidade"; senão score ≥ 65 forte,
 --   ≥ 45 média, abaixo disso fraca.
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -41,7 +47,7 @@ WITH base AS (
     IF(REGEXP_CONTAINS(LOWER(descricao), r'ir para o menu principal|ir para o conte|cons[oó]rcio f[aá]cil'),
        NULL, descricao) AS descricao,
     LOWER(TRIM(tipo_imovel)) AS tipo_imovel,
-    finalidade,
+    IF(LOWER(TRIM(finalidade)) = 'aluguel', 'aluguel', 'venda') AS finalidade,
     preco_anunciado,
     preco_anterior,
     condominio,
@@ -77,10 +83,14 @@ WITH base AS (
     -- Faixas plausíveis (mesmas de pipelines/radar_pipeline/comum/validacao.py).
     -- Protegem contra dados legados com área lida errado ("1.200 m²" → 1,2).
     AND (
-      (LOWER(TRIM(tipo_imovel)) = 'terreno'
+      -- aluguel: valor mensal
+      (LOWER(TRIM(finalidade)) = 'aluguel'
+        AND area_total_m2 BETWEEN 15 AND 10000
+        AND preco_anunciado / area_total_m2 BETWEEN 1 AND 500)
+      OR (LOWER(TRIM(finalidade)) != 'aluguel' AND LOWER(TRIM(tipo_imovel)) = 'terreno'
         AND area_total_m2 BETWEEN 40 AND 5000000
         AND preco_anunciado / area_total_m2 BETWEEN 2 AND 30000)
-      OR (LOWER(TRIM(tipo_imovel)) != 'terreno'
+      OR (LOWER(TRIM(finalidade)) != 'aluguel' AND LOWER(TRIM(tipo_imovel)) != 'terreno'
         AND area_total_m2 BETWEEN 20 AND 10000
         AND preco_anunciado / area_total_m2 BETWEEN 150 AND 60000)
     )
@@ -90,12 +100,12 @@ WITH base AS (
 regiao AS (
   SELECT
     *,
-    COUNT(*) OVER (PARTITION BY cidade, tipo_imovel, bairro) AS n_bairro,
-    PERCENTILE_CONT(preco_m2, 0.5) OVER (PARTITION BY cidade, tipo_imovel, bairro) AS mediana_bairro,
-    COUNT(*) OVER (PARTITION BY cidade, tipo_imovel) AS n_cidade,
-    PERCENTILE_CONT(preco_m2, 0.5) OVER (PARTITION BY cidade, tipo_imovel) AS mediana_cidade,
+    COUNT(*) OVER (PARTITION BY finalidade, cidade, tipo_imovel, bairro) AS n_bairro,
+    PERCENTILE_CONT(preco_m2, 0.5) OVER (PARTITION BY finalidade, cidade, tipo_imovel, bairro) AS mediana_bairro,
+    COUNT(*) OVER (PARTITION BY finalidade, cidade, tipo_imovel) AS n_cidade,
+    PERCENTILE_CONT(preco_m2, 0.5) OVER (PARTITION BY finalidade, cidade, tipo_imovel) AS mediana_cidade,
     CONCAT(
-      cidade, '|', tipo_imovel, '|', IFNULL(LOWER(bairro), ''), '|',
+      finalidade, '|', cidade, '|', tipo_imovel, '|', IFNULL(LOWER(bairro), ''), '|',
       CAST(CAST(ROUND(area_total_m2) AS INT64) AS STRING), '|',
       IFNULL(CAST(quartos AS STRING), ''), '|',
       IFNULL(CAST(banheiros AS STRING), ''), '|',
@@ -104,15 +114,48 @@ regiao AS (
   FROM base
 ),
 
+-- Mediana do aluguel/m² por bairro e por cidade, para estimar a rentabilidade
+-- de cada imóvel à venda (aluguel estimado × 12 ÷ preço).
+ref_aluguel_bairro AS (
+  SELECT DISTINCT cidade, tipo_imovel, bairro, mediana_bairro AS aluguel_m2_bairro, n_bairro AS n_aluguel_bairro
+  FROM regiao WHERE finalidade = 'aluguel' AND bairro IS NOT NULL
+),
+ref_aluguel_cidade AS (
+  SELECT DISTINCT cidade, tipo_imovel, mediana_cidade AS aluguel_m2_cidade, n_cidade AS n_aluguel_cidade
+  FROM regiao WHERE finalidade = 'aluguel'
+),
+
 comparado AS (
   SELECT
-    *,
-    IF(bairro IS NOT NULL AND n_bairro >= 5, mediana_bairro, mediana_cidade) AS mediana_preco_m2_regiao,
-    IF(bairro IS NOT NULL AND n_bairro >= 5, 'bairro', 'cidade') AS criterio_comparacao,
-    IF(bairro IS NOT NULL AND n_bairro >= 5, n_bairro, n_cidade) AS qtd_imoveis_regiao,
-    COUNT(*) OVER (PARTITION BY chave_similaridade) AS qtd_anuncios_similares,
-    MIN(preco_anunciado) OVER (PARTITION BY chave_similaridade) AS menor_preco_grupo
-  FROM regiao
+    r.*,
+    CASE
+      WHEN r.finalidade != 'venda' THEN NULL
+      WHEN ab.n_aluguel_bairro >= 5 THEN ab.aluguel_m2_bairro
+      WHEN ac.n_aluguel_cidade >= 5 THEN ac.aluguel_m2_cidade
+    END AS aluguel_m2_referencia,
+    CASE
+      WHEN r.finalidade != 'venda' THEN NULL
+      WHEN ab.n_aluguel_bairro >= 5 THEN 'bairro'
+      WHEN ac.n_aluguel_cidade >= 5 THEN 'cidade'
+    END AS criterio_aluguel,
+    lq.termometro AS termometro_bairro,
+    lq.indice_aquecimento AS indice_aquecimento_bairro,
+    lq.idade_mediana_estoque AS idade_estoque_bairro,
+    lq.tempo_mediano_ate_sair AS tempo_ate_sair_bairro,
+    lq.metodo AS metodo_liquidez,
+    IF(r.bairro IS NOT NULL AND r.n_bairro >= 5, r.mediana_bairro, r.mediana_cidade) AS mediana_preco_m2_regiao,
+    IF(r.bairro IS NOT NULL AND r.n_bairro >= 5, 'bairro', 'cidade') AS criterio_comparacao,
+    IF(r.bairro IS NOT NULL AND r.n_bairro >= 5, r.n_bairro, r.n_cidade) AS qtd_imoveis_regiao,
+    COUNT(*) OVER (PARTITION BY r.chave_similaridade) AS qtd_anuncios_similares,
+    MIN(r.preco_anunciado) OVER (PARTITION BY r.chave_similaridade) AS menor_preco_grupo
+  FROM regiao r
+  LEFT JOIN `radar-imobiliario.real_estate.vw_liquidez_bairros` lq
+    ON lq.nivel = 'bairro' AND lq.finalidade = r.finalidade AND lq.cidade = r.cidade
+   AND lq.tipo_imovel = r.tipo_imovel AND lq.bairro = r.bairro
+  LEFT JOIN ref_aluguel_bairro ab
+    ON ab.cidade = r.cidade AND ab.tipo_imovel = r.tipo_imovel AND ab.bairro = r.bairro
+  LEFT JOIN ref_aluguel_cidade ac
+    ON ac.cidade = r.cidade AND ac.tipo_imovel = r.tipo_imovel
 ),
 
 metricas AS (
@@ -125,11 +168,13 @@ metricas AS (
     GREATEST(DATE_DIFF(CURRENT_DATE(), data_referencia, DAY), 0) AS dias_anunciado,
     IF(preco_anterior > preco_anunciado,
        ROUND((preco_anterior - preco_anunciado) / preco_anterior * 100, 1), 0) AS percentual_queda_preco,
+    -- rentabilidade "crua" (aluguel/m² de referência × 12 ÷ preço/m²); validada em `pontuado`
+    aluguel_m2_referencia * 12 / preco_m2 * 100 AS rentabilidade_crua,
+    ROUND(aluguel_m2_referencia * 12 / mediana_preco_m2_regiao * 100, 2) AS rentabilidade_regiao_pct,
+    -- termômetro do bairro (vw_liquidez_bairros): quão rápido os imóveis saem
     CASE
-      WHEN bairro IS NULL THEN 'Não informada'
-      WHEN n_bairro >= 30 THEN 'Alta'
-      WHEN n_bairro >= 10 THEN 'Média'
-      ELSE 'Baixa'
+      WHEN termometro_bairro IN ('Quente', 'Morno', 'Frio') THEN termometro_bairro
+      ELSE 'Sem amostra'
     END AS liquidez_bairro,
     CASE
       WHEN bairro IS NULL OR n_bairro < 5 THEN 'Sem amostra'
@@ -143,6 +188,16 @@ metricas AS (
 pontuado AS (
   SELECT
     *,
+    -- Só estima quando é plausível: preço/m² muito abaixo da região quase sempre
+    -- é área de terreno informada como área do imóvel, e inflaria a conta.
+    -- Faixa de rentabilidade bruta realista no Brasil e imóveis comparáveis aos
+    -- alugados (chácaras de milhares de m² não têm aluguel por m² comparável).
+    IF(rentabilidade_crua BETWEEN 2 AND 12 AND area_total_m2 <= 1000
+       AND IFNULL(percentual_abaixo_mediana, 0) <= 60,
+       ROUND(rentabilidade_crua, 2), NULL) AS rentabilidade_bruta_pct,
+    IF(rentabilidade_crua BETWEEN 2 AND 12 AND area_total_m2 <= 1000
+       AND IFNULL(percentual_abaixo_mediana, 0) <= 60,
+       ROUND(area_total_m2 * aluguel_m2_referencia, 0), NULL) AS aluguel_estimado,
     -- sinal de que o vendedor aceita negociar
     CASE
       WHEN percentual_queda_preco >= 5 OR dias_anunciado >= 120 THEN 'Forte'
@@ -152,7 +207,7 @@ pontuado AS (
     ROUND(LEAST(GREATEST(IFNULL(percentual_abaixo_mediana, 0), 0), 40) / 40 * 45, 1) AS score_preco,
     ROUND(LEAST(percentual_queda_preco, 20) / 20 * 15, 1) AS score_queda,
     ROUND(LEAST(dias_anunciado, 180) / 180 * 5, 1) AS score_tempo,
-    CASE liquidez_bairro WHEN 'Alta' THEN 10 WHEN 'Média' THEN 6 ELSE 2 END AS score_liquidez,
+    CASE liquidez_bairro WHEN 'Quente' THEN 10 WHEN 'Morno' THEN 6 WHEN 'Frio' THEN 2 ELSE 4 END AS score_liquidez,
     IF(criterio_comparacao = 'bairro', 8, 3)
       + IF(IFNULL(qtd_imagens, 0) >= 5, 4, 0)
       + IF(quartos IS NOT NULL OR tipo_imovel = 'terreno', 3, 0) AS score_dados,
@@ -179,6 +234,10 @@ SELECT
   tipo_imovel,
   finalidade,
   preco_anunciado,
+  aluguel_estimado,
+  rentabilidade_bruta_pct,
+  rentabilidade_regiao_pct,
+  criterio_aluguel,
   preco_anterior,
   condominio,
   iptu,
@@ -216,6 +275,10 @@ SELECT
   percentual_queda_preco,
   sinal_negociacao,
   liquidez_bairro,
+  indice_aquecimento_bairro,
+  idade_estoque_bairro,
+  tempo_ate_sair_bairro,
+  metodo_liquidez,
   perfil_bairro,
   CAST(NULL AS STRING) AS nivel_valorizacao,  -- requer série histórica de preços por bairro
   score_preco,
@@ -241,6 +304,7 @@ SELECT
     IF(menor_preco_entre_similares,
        CONCAT('menor preço entre ', CAST(qtd_anuncios_similares AS STRING), ' similares'), NULL),
     IF(possivel_duplicado AND NOT menor_preco_entre_similares, 'há similar mais barato', NULL),
-    IF(liquidez_bairro = 'Alta', 'bairro com alta liquidez', NULL)
+    IF(liquidez_bairro = 'Quente', 'bairro aquecido (imóveis saem rápido)', NULL),
+    IF(liquidez_bairro = 'Frio', 'bairro frio (estoque parado há mais tempo)', NULL)
   ], ' · ') AS motivo_final_radar
 FROM final;

@@ -1,4 +1,7 @@
+export type Modulo = "venda" | "aluguel";
+
 export interface Filtros {
+  modulo: Modulo;
   cidades: string[];
   bairros: string[];
   tipos: string[];
@@ -8,6 +11,7 @@ export interface Filtros {
 }
 
 export const FILTROS_VAZIOS: Filtros = {
+  modulo: "venda",
   cidades: [],
   bairros: [],
   tipos: [],
@@ -49,6 +53,10 @@ export interface Imovel {
   sinal_negociacao: string | null;
   preco_anterior: number | null;
   data_publicacao: string | null;
+  finalidade: string | null;
+  aluguel_estimado: number | null;
+  rentabilidade_bruta_pct: number | null;
+  criterio_aluguel: string | null;
 }
 
 export interface ComposicaoScore {
@@ -70,6 +78,10 @@ export interface ImovelDetalhe extends Imovel {
   condominio: number | null;
   iptu: number | null;
   composicao_score: ComposicaoScore;
+  indice_aquecimento_bairro: number | null;
+  idade_estoque_bairro: number | null;
+  tempo_ate_sair_bairro: number | null;
+  metodo_liquidez: string | null;
   comparaveis: Imovel[];
 }
 
@@ -90,6 +102,8 @@ export interface Kpis {
   possiveis_duplicados: number;
   oportunidades_fortes: number;
   preco_m2_medio: number | null;
+  preco_mediano: number | null;
+  rentabilidade_media: number | null;
 }
 
 export interface CidadeAgg {
@@ -112,6 +126,25 @@ export interface BairroAgg {
   preco_m2_medio: number | null;
   preco_medio: number | null;
   possiveis_duplicados: number;
+}
+
+export type Termometro = "Quente" | "Morno" | "Frio" | "Amostra pequena";
+
+export interface LiquidezBairro {
+  nivel: "bairro" | "cidade";
+  cidade: string;
+  tipo_imovel: string;
+  bairro: string | null;
+  estoque_ativo: number;
+  idade_mediana_estoque: number | null;
+  idade_mediana_cidade: number | null;
+  saidas_90d: number;
+  tempo_mediano_ate_sair: number | null;
+  meses_de_estoque: number | null;
+  coletas_90d: number;
+  metodo: "giro" | "idade do estoque" | null;
+  indice_aquecimento: number | null;
+  termometro: Termometro | null;
 }
 
 export interface Facets {
@@ -140,4 +173,4 @@ export interface RespostaIA {
   modelo: string | null;
 }
 
-export type Ordenacao = "score" | "desconto" | "preco_asc" | "preco_desc";
+export type Ordenacao = "score" | "desconto" | "preco_asc" | "preco_desc" | "rentabilidade";

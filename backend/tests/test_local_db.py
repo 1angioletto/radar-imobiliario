@@ -1,6 +1,6 @@
 """Modo local: a view oficial (SQL do BigQuery) precisa rodar no DuckDB.
 
-Se alguém usar no 00_vw_oportunidades_web.sql uma função que o sqlglot não
+Se alguém usar no 01_vw_oportunidades_web.sql uma função que o sqlglot não
 traduz, este teste quebra antes de o modo local quebrar.
 """
 import csv
@@ -18,10 +18,10 @@ CAMPOS = [
 ]
 
 
-def _linha(i, preco, area=100, bairro="Centro", ativo="True", anterior=""):
+def _linha(i, preco, area=100, bairro="Centro", ativo="True", anterior="", finalidade="venda"):
     return {
         "id_imovel": str(i), "titulo": f"Casa {i}", "descricao": "", "tipo_imovel": "casa",
-        "finalidade": "venda", "preco_anunciado": preco, "area_total_m2": area, "quartos": i % 4,
+        "finalidade": finalidade, "preco_anunciado": preco, "area_total_m2": area, "quartos": i % 4,
         "banheiros": 1, "vagas_garagem": 1, "bairro": bairro, "cidade": "Boituva", "estado": "SP",
         "url_anuncio": f"https://x/{i}", "imagem_principal_url": "https://img/x.jpg", "qtd_imagens": 8,
         "data_coleta": "2026-12-01", "ativo": ativo, "preco_anterior": anterior,
@@ -36,6 +36,10 @@ def db(tmp_path, monkeypatch):
     linhas.append(_linha(50, 300_000, anterior=400_000))          # 40% abaixo + queda
     linhas.append(_linha(51, 900_000, ativo="False"))             # inativo: fora
     linhas.append(_linha(52, 100_000, area=1.2))                  # área corrompida: fora
+    linhas.append(_linha(53, 500_000, area=1_500))               # área de terreno: 93% "abaixo"
+    # aluguel: 5 casas a R$ 20/m²/mês (mediana) + 1 barata a R$ 15/m²
+    linhas += [_linha(100 + i, 2_000, finalidade="aluguel") for i in range(5)]
+    linhas.append(_linha(110, 1_500, finalidade="aluguel"))
     arq = tmp_path / "imoveis_olx_casas_historico.csv"
     with open(arq, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=CAMPOS)
@@ -54,7 +58,7 @@ def db(tmp_path, monkeypatch):
 def test_view_oficial_roda_no_duckdb(db):
     ids = {r[0] for r in db.execute("SELECT id_imovel FROM tb_oportunidades_web").fetchall()}
     assert "51" not in ids and "52" not in ids
-    assert len(ids) == 10
+    assert len(ids) == 17
 
 
 def test_oportunidade_classificada(db):
@@ -77,8 +81,9 @@ def test_consultas_do_backend_no_modo_local(db, monkeypatch):
     monkeypatch.setattr(get_settings(), "fonte_dados", "local")
     bq.limpar_cache()
     rows, total = bq.listar_imoveis(Filtros(cidades=["Boituva"]), page=1, page_size=5, ordenar="score")
-    assert total == 10 and rows[0]["id_imovel"] == "50"
-    assert bq.obter_stats(Filtros())["kpis"]["total_imoveis"] == 10
+    assert total == 11 and rows[0]["id_imovel"] in {"50", "53"}
+    assert bq.obter_stats(Filtros())["kpis"]["total_imoveis"] == 11
+    assert bq.obter_stats(Filtros(modulo="aluguel"))["kpis"]["total_imoveis"] == 6
     assert "Oportunidade forte" in bq.obter_facets()["classificacoes"]
 
 
@@ -93,3 +98,63 @@ def test_detalhe_com_composicao_e_comparaveis(db, monkeypatch):
     assert d["composicao_score"]["preco"] == 45.0
     assert len(d["comparaveis"]) == 6 and all(c["id_imovel"] != "50" for c in d["comparaveis"])
     assert bq.obter_imovel("nao-existe") is None
+
+
+def test_aluguel_comparado_so_com_aluguel_e_rentabilidade(db, monkeypatch):
+    from app.config import get_settings
+    from app.schemas import Filtros
+    from app.services import bigquery as bq
+
+    r = db.execute(
+        "SELECT finalidade, mediana_preco_m2_regiao, percentual_abaixo_mediana, classificacao_final_radar "
+        "FROM tb_oportunidades_web WHERE id_imovel = '110'"
+    ).fetchone()
+    assert r[0] == "aluguel" and r[1] == 20.0 and r[2] == 25.0      # vs. aluguel, não vs. venda
+    assert r[3] != "Sem oportunidade"
+
+    # venda: aluguel estimado = 100 m² × R$ 20 = R$ 2.000/mês → 2.000×12/500.000 = 4,8% a.a.
+    v = db.execute(
+        "SELECT aluguel_estimado, rentabilidade_bruta_pct FROM tb_oportunidades_web WHERE id_imovel = '1'"
+    ).fetchone()
+    assert v == (2000.0, 4.8)
+
+    # preço/m² > 60% abaixo da região (área de terreno): rentabilidade não estimada
+    s = db.execute(
+        "SELECT rentabilidade_bruta_pct, aluguel_estimado, rentabilidade_regiao_pct "
+        "FROM tb_oportunidades_web WHERE id_imovel = '53'"
+    ).fetchone()
+    assert s[0] is None and s[1] is None and s[2] == 4.8
+
+    monkeypatch.setattr(get_settings(), "fonte_dados", "local")
+    bq.limpar_cache()
+    rows, total = bq.listar_imoveis(Filtros(modulo="aluguel"), page=1, page_size=10, ordenar="desconto")
+    assert total == 6 and rows[0]["id_imovel"] == "110" and rows[0]["finalidade"] == "aluguel"
+    assert bq.obter_facets("aluguel")["cidades"] == ["Boituva"]
+
+
+def test_termometro_de_bairros(db, monkeypatch):
+    from app.config import get_settings
+    from app.schemas import Filtros
+    from app.services import bigquery as bq
+
+    linhas = db.execute(
+        "SELECT nivel, bairro, estoque_ativo, idade_mediana_estoque, metodo, termometro "
+        "FROM vw_liquidez_bairros WHERE finalidade = 'venda' AND tipo_imovel = 'casa' ORDER BY nivel"
+    ).fetchall()
+    bairro = next(l for l in linhas if l[0] == "bairro")
+    cidade = next(l for l in linhas if l[0] == "cidade")
+    assert bairro[1] == "Centro" and cidade[1] is None
+    assert bairro[4] == "idade do estoque"          # 1 coleta só: sem giro
+    assert bairro[5] in {"Quente", "Morno", "Frio"}
+    # inativo (id 51) não entra no estoque; área corrompida (52) entra:
+    # sai das oportunidades, mas é um anúncio real no ar
+    assert bairro[2] == 12
+
+    # o score das oportunidades usa o termômetro
+    liq = db.execute("SELECT DISTINCT liquidez_bairro FROM tb_oportunidades_web WHERE finalidade='venda'").fetchall()
+    assert {l[0] for l in liq} <= {"Quente", "Morno", "Frio", "Sem amostra"}
+
+    monkeypatch.setattr(get_settings(), "fonte_dados", "local")
+    bq.limpar_cache()
+    rows = bq.liquidez_bairros(Filtros(cidades=["Boituva"]))
+    assert {r["nivel"] for r in rows} == {"bairro", "cidade"}

@@ -13,19 +13,15 @@ from .parsing import FIELDS
 
 # Faixas plausíveis por tipo. Fora delas o anúncio quase sempre é erro de
 # digitação, entrada/parcela no lugar do preço, ou imóvel de outra categoria.
+# Chave: (tipo_imovel, finalidade). Aluguel é valor MENSAL.
 FAIXAS = {
-    "casa": {
-        "preco": (20_000, 50_000_000),
-        "area": (20, 10_000),
-        "preco_m2": (150, 60_000),
-    },
-    "terreno": {
-        "preco": (5_000, 100_000_000),
-        "area": (40, 5_000_000),
-        "preco_m2": (2, 30_000),
-    },
+    ("casa", "venda"): {"preco": (20_000, 50_000_000), "area": (20, 10_000), "preco_m2": (150, 60_000)},
+    ("apartamento", "venda"): {"preco": (40_000, 30_000_000), "area": (20, 2_000), "preco_m2": (500, 60_000)},
+    ("terreno", "venda"): {"preco": (5_000, 100_000_000), "area": (40, 5_000_000), "preco_m2": (2, 30_000)},
+    ("casa", "aluguel"): {"preco": (300, 100_000), "area": (20, 10_000), "preco_m2": (1, 500)},
+    ("apartamento", "aluguel"): {"preco": (300, 60_000), "area": (15, 2_000), "preco_m2": (2, 500)},
 }
-_PADRAO = FAIXAS["casa"]
+_PADRAO = FAIXAS[("casa", "venda")]
 
 
 def _num(valor):
@@ -37,7 +33,7 @@ def _num(valor):
         return None
 
 
-def validar(linhas: list[dict]) -> tuple[list[dict], list[dict], Counter]:
+def validar(linhas: list[dict], finalidade: str = "venda") -> tuple[list[dict], list[dict], Counter]:
     """Retorna (válidas, quarentena, contadores de problemas)."""
     validas, quarentena = [], []
     problemas: Counter = Counter()
@@ -46,13 +42,13 @@ def validar(linhas: list[dict]) -> tuple[list[dict], list[dict], Counter]:
         # Projeta no schema oficial: garante ordem de colunas = BigQuery e que
         # todo campo exista (o modo detalhe não preenche os campos novos).
         linha = {campo: original.get(campo) for campo in FIELDS}
-        faixa = FAIXAS.get(str(linha.get("tipo_imovel") or ""), _PADRAO)
+        faixa = FAIXAS.get((str(linha.get("tipo_imovel") or ""), finalidade), _PADRAO)
         motivos = []
 
         if not str(linha.get("id_imovel") or "").strip():
             motivos.append("sem_id")
-        if str(linha.get("finalidade") or "venda") != "venda":
-            motivos.append("aluguel")
+        if str(linha.get("finalidade") or finalidade) != finalidade:
+            motivos.append(f"finalidade_{linha.get('finalidade')}")
 
         preco = _num(linha.get("preco_anunciado"))
         if preco is None:
