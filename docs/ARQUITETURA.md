@@ -192,7 +192,7 @@ sequenceDiagram
 | Cloud Run (serviço) | `radar-imobiliario` | site |
 | Cloud Run (serviço) | `radar-api` | API; `RADAR_VIEW_OPORTUNIDADES=tb_oportunidades_web`, CORS dos domínios do site |
 | Cloud Run (job) | `radar-coleta` | 2 vCPU, 8 GiB, até 5 h, sem retry; `RADAR_ESTADO_GCS`, `RADAR_TIPOS_ATIVOS`, `RADAR_MAX_DETALHES=300` |
-| Cloud Run (job) | `radar-coleta-vivareal` | mesma imagem, `RADAR_PORTAIS_ATIVOS=vivareal`, pausa de 6 s entre páginas, `RADAR_MAX_DETALHES=60`, até 12 h; roda em paralelo à OLX. Bloqueio: espera 2× 5 min; se persistir, descarta a cidade e pula o resto do portal no alvo |
+| Cloud Run (job) | `radar-coleta-vivareal` | mesma imagem, `RADAR_PORTAIS_ATIVOS=vivareal`, pausa de 6 s entre páginas, `RADAR_MAX_DETALHES=60`, até 12 h; roda em paralelo à OLX. Bloqueio: espera 2× 5 min; se persistir, descarta a cidade e pula o resto do portal no alvo. `RADAR_CIDADES_ALTERNADAS=sorocaba`: Sorocaba só nos dias pares (dia juliano), por último |
 | Cloud Scheduler | `radar-coleta-diaria` | `0 3 * * *` America/Sao_Paulo (OLX) |
 | Cloud Scheduler | `radar-coleta-vivareal-diaria` | `0 3 * * *` America/Sao_Paulo (VivaReal) |
 | Cloud Storage | `real-estate-raw-dev` | `estado/` (históricos), `olx/` (cargas) |

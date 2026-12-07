@@ -412,6 +412,10 @@ def coletar(
 ) -> None:
     portal = obter_portal(portal_nome)
     cidades = config.cidades_por_slug(cidades_slugs)
+    if not cidades_slugs:  # --cidades explícito ignora a alternância
+        cidades, folga = config.cidades_do_dia(cidades, datetime.now().date())
+        if folga:
+            print(f"Dia de folga (coleta em dias alternados): {', '.join(c['nome'] for c in folga)}")
     headless = config.HEADLESS if headless is None else headless
     modo = "listagem" if portal.coleta_por_listagem else "detalhe"
 

@@ -84,6 +84,27 @@ PORTAIS_ATIVOS = [
 ]
 
 
+# Cidades grandes coletadas em dias alternados (slugs separados por vírgula).
+# Usado no job do VivaReal: Sorocaba sozinha passa de mil páginas e o portal
+# bloqueia. Nos dias de folga o histórico fica preservado (nada é removido).
+CIDADES_ALTERNADAS = [
+    c.strip() for c in os.getenv("RADAR_CIDADES_ALTERNADAS", "").split(",") if c.strip()
+]
+
+
+def cidades_do_dia(cidades: list[dict], hoje, alternadas: list[str] | None = None) -> tuple[list[dict], list[dict]]:
+    """(cidades a coletar hoje, cidades de folga).
+
+    Cidade alternada entra só nos dias pares (dia juliano) e vai para o FIM da
+    lista: se o portal bloquear nela, as outras cidades já foram coletadas.
+    """
+    alternadas = CIDADES_ALTERNADAS if alternadas is None else alternadas
+    dia_dela = hoje.toordinal() % 2 == 0
+    fixas = [c for c in cidades if c["slug"] not in alternadas]
+    grandes = [c for c in cidades if c["slug"] in alternadas]
+    return (fixas + grandes, []) if dia_dela else (fixas, grandes)
+
+
 def cidades_por_slug(slugs: list[str] | None) -> list[dict]:
     if not slugs:
         return CIDADES

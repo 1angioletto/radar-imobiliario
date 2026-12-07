@@ -211,3 +211,22 @@ def test_bloqueio_persistente_interrompe_a_cidade(portal_rapido, sem_espera):
     page = _PaginaQueBloqueia([_ad(i, preco=100_000 + i) for i in range(45)], de=2, ate=99)
     with pytest.raises(runner.PortalBloqueado):
         runner._coletar_por_listagem(portal_rapido, page, CIDADE, "casas", 50, set())
+
+
+def test_cidade_alternada_entra_dia_sim_dia_nao_e_por_ultimo():
+    from datetime import date, timedelta
+
+    from radar_pipeline import config
+
+    cidades = [{"nome": n, "slug": s} for n, s in [("Boituva", "boituva"), ("Sorocaba", "sorocaba"), ("Itu", "itu")]]
+    d = date(2026, 12, 8)
+    dias = [config.cidades_do_dia(cidades, d + timedelta(days=i), ["sorocaba"]) for i in range(4)]
+    com = [[c["slug"] for c in hoje] for hoje, _ in dias]
+    assert sum("sorocaba" in c for c in com) == 2              # 2 de 4 dias
+    assert ("sorocaba" in com[0]) != ("sorocaba" in com[1])    # alterna
+    for c in com:
+        if "sorocaba" in c:
+            assert c == ["boituva", "itu", "sorocaba"]         # por último
+        else:
+            assert c == ["boituva", "itu"]
+    assert config.cidades_do_dia(cidades, d, [])[0] == cidades  # sem alternância: tudo, na ordem
