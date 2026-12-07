@@ -14,7 +14,7 @@ O cliente monta o plano: módulos × cidades + usuários (services/precos.py);
 o preço é sempre calculado aqui no servidor.
 
 Coleções no Firestore: pedidos/{id}, pagamentos_creditados/{payment_id};
-em contas/{uid}: asaas_cliente, plano_chave, usuarios e assinatura {id, pedido, plano, status}.
+em contas/{uid}: asaas_clientes {sandbox|producao: id}, plano_chave, usuarios e assinatura {id, pedido, plano, status}.
 """
 import logging
 import re
@@ -101,9 +101,18 @@ def cpf_cnpj_valido(doc: str) -> bool:
 
 
 # ─── Checkout ────────────────────────────────────────────────────────────────
+def ambiente_asaas() -> str:
+    return "sandbox" if "sandbox" in get_settings().asaas_url else "producao"
+
+
 def _cliente_asaas(conta: Conta, dados_conta: dict, nome: str, cpf_cnpj: str) -> str:
-    if dados_conta.get("asaas_cliente"):
-        return dados_conta["asaas_cliente"]
+    # o id do cliente só vale no ambiente em que foi criado (sandbox ≠ produção)
+    amb = ambiente_asaas()
+    salvo = (dados_conta.get("asaas_clientes") or {}).get(amb)
+    if not salvo and amb == "sandbox":
+        salvo = dados_conta.get("asaas_cliente")  # formato antigo (só existiu no sandbox)
+    if salvo:
+        return salvo
     achados = asaas("GET", "/customers", params={"externalReference": conta.uid, "limit": 1}).get("data") or []
     if achados:
         cliente_id = achados[0]["id"]
@@ -111,7 +120,7 @@ def _cliente_asaas(conta: Conta, dados_conta: dict, nome: str, cpf_cnpj: str) ->
         cliente_id = asaas("POST", "/customers", json={
             "name": nome, "cpfCnpj": cpf_cnpj, "email": conta.email, "externalReference": conta.uid,
         })["id"]
-    _db().collection("contas").document(conta.uid).set({"asaas_cliente": cliente_id}, merge=True)
+    _db().collection("contas").document(conta.uid).set({"asaas_clientes": {amb: cliente_id}}, merge=True)
     return cliente_id
 
 

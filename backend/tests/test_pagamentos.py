@@ -257,3 +257,12 @@ def test_segredos_sem_quebra_de_linha(monkeypatch):
     monkeypatch.setenv("RADAR_ASAAS_WEBHOOK_TOKEN", " tok \n")
     s = Settings()
     assert s.asaas_api_key == "$aact_hmlg_abc" and s.asaas_webhook_token == "tok"
+
+
+def test_cliente_asaas_separado_por_ambiente(db, api_asaas, monkeypatch):
+    db.collection("contas").document("u1").set({"asaas_cliente": "cus_sandbox"}, merge=True)
+    assert pg._cliente_asaas(CONTA, {"asaas_cliente": "cus_sandbox"}, "Ana Souza", CPF) == "cus_sandbox"
+    monkeypatch.setattr(get_settings(), "asaas_url", "https://api.asaas.com/v3")
+    novo = pg._cliente_asaas(CONTA, {"asaas_cliente": "cus_sandbox"}, "Ana Souza", CPF)
+    assert novo != "cus_sandbox"
+    assert db.collection("contas").document("u1").get().to_dict()["asaas_clientes"]["producao"] == novo
