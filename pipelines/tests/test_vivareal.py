@@ -177,3 +177,37 @@ def test_estado_envia_so_historicos_alterados(tmp_path, monkeypatch):
     novo = tmp_path / "imoveis_vivareal_terrenos_historico.csv"
     novo.write_text("x")
     assert [estado.alterado(f) for f in (a, b, novo)] == [False, True, True]
+
+
+class _PaginaQueBloqueia(_PaginaFalsa):
+    """Responde 403 entre os acessos `de` e `ate` (contando a partir de 1)."""
+
+    def __init__(self, ads, de, ate):
+        super().__init__(ads)
+        self.de, self.ate, self.n = de, ate, 0
+
+    def goto(self, url, **kw):
+        self.n += 1
+        if self.de <= self.n <= self.ate:
+            self.urls.append(url)
+            self._html = "<html>Access denied</html>"
+            return _Resp(403)
+        return super().goto(url, **kw)
+
+
+@pytest.fixture
+def sem_espera(monkeypatch):
+    monkeypatch.setattr(runner.config, "ESPERA_BLOQUEIO_S", 0)
+    monkeypatch.setattr(runner.config, "ESPERAS_BLOQUEIO", 2)
+
+
+def test_bloqueio_passageiro_espera_e_continua(portal_rapido, sem_espera):
+    page = _PaginaQueBloqueia([_ad(i, preco=100_000 + i) for i in range(45)], de=2, ate=2)
+    linhas = runner._coletar_por_listagem(portal_rapido, page, CIDADE, "casas", 50, set())
+    assert len(linhas) == 45
+
+
+def test_bloqueio_persistente_interrompe_a_cidade(portal_rapido, sem_espera):
+    page = _PaginaQueBloqueia([_ad(i, preco=100_000 + i) for i in range(45)], de=2, ate=99)
+    with pytest.raises(runner.PortalBloqueado):
+        runner._coletar_por_listagem(portal_rapido, page, CIDADE, "casas", 50, set())

@@ -78,6 +78,42 @@ def _dividir_faixa(faixa: tuple) -> list[tuple] | None:
     return [(lo, meio), (meio, hi)]
 
 
+class PortalBloqueado(Exception):
+    """O portal parou de entregar anúncios mesmo depois das esperas."""
+
+
+def _abrir_listagem(portal, page, url: str, num: int, cidade: dict, tipo: str):
+    """Abre uma página da listagem. Retorna (linhas, info, abriu, status)."""
+    pagina, info, abriu, status = [], Counter(), False, None
+    # Página vazia costuma ser carregamento intermediário (o 1º acesso numa
+    # máquina nova às vezes vem assim): tenta de novo antes de desistir.
+    for tentativa in range(1, 4):
+        try:
+            resp = page.goto(url, wait_until="domcontentloaded", timeout=60000)
+            abriu = True
+            status = resp.status if resp else None
+        except PlaywrightTimeoutError:
+            print(f"  p{num}: timeout ao abrir (tentativa {tentativa})")
+            continue
+        if status in (404, 403, 429):
+            break
+        html = _html_quando_pronto(page, portal.marcador_listagem)
+        pagina, info = portal.extrair_anuncios_listagem(html, cidade, tipo)
+        if info["brutos"] > 0 or info.get("total") == 0:
+            break
+        if tentativa < 3:
+            print(f"  p{num}: página sem anúncios, tentando de novo ({tentativa}/3)")
+            page.wait_for_timeout(4000 * tentativa)
+    return pagina, info, abriu, status
+
+
+def _bloqueada(abriu: bool, status, info: Counter) -> bool:
+    """Portal com total conhecido: página vazia sem total 0 é bloqueio."""
+    if status == 404:
+        return False
+    return not abriu or status in (403, 429) or (info["brutos"] == 0 and info.get("total") != 0)
+
+
 def _paginar(
     portal, page, cidade: dict, tipo: str, max_pages: int, faixa: tuple | None,
     linhas: list[dict], ids: set[str], descartes: Counter, dividir_acima: int | None = None,
@@ -92,26 +128,18 @@ def _paginar(
             portal.url_listagem(cidade, tipo, num, faixa) if faixa else portal.url_listagem(cidade, tipo, num)
         )
         inicio = time.monotonic()
-        pagina, info, abriu, status = [], Counter(), False, None
-        # Página vazia costuma ser carregamento intermediário (o 1º acesso numa
-        # máquina nova às vezes vem assim): tenta de novo antes de desistir.
-        for tentativa in range(1, 4):
-            try:
-                resp = page.goto(url, wait_until="domcontentloaded", timeout=60000)
-                abriu = True
-                status = resp.status if resp else None
-            except PlaywrightTimeoutError:
-                print(f"  p{num}: timeout ao abrir (tentativa {tentativa})")
-                continue
-            if status == 404:
-                break
-            html = _html_quando_pronto(page, portal.marcador_listagem)
-            pagina, info = portal.extrair_anuncios_listagem(html, cidade, tipo)
-            if info["brutos"] > 0 or info.get("total") == 0:
-                break
-            if tentativa < 3:
-                print(f"  p{num}: página sem anúncios, tentando de novo ({tentativa}/3)")
-                page.wait_for_timeout(4000 * tentativa)
+        pagina, info, abriu, status = _abrir_listagem(portal, page, url, num, cidade, tipo)
+        esperas = 0
+        while portal.detecta_bloqueio and _bloqueada(abriu, status, info) and esperas < config.ESPERAS_BLOQUEIO:
+            esperas += 1
+            print(
+                f"  p{num}{rotulo}: portal bloqueou (status {status}); esperando "
+                f"{config.ESPERA_BLOQUEIO_S:.0f}s ({esperas}/{config.ESPERAS_BLOQUEIO})"
+            )
+            time.sleep(config.ESPERA_BLOQUEIO_S)
+            pagina, info, abriu, status = _abrir_listagem(portal, page, url, num, cidade, tipo)
+        if portal.detecta_bloqueio and _bloqueada(abriu, status, info):
+            raise PortalBloqueado(f"{portal.nome} bloqueou em {cidade['nome']}{rotulo} p{num} (status {status})")
         if status == 404:
             if num == 1:
                 print(f"  {cidade['nome']}{rotulo}: busca inexistente no {portal.nome} (404).")
@@ -437,7 +465,11 @@ def coletar(
 
         page = nova_aba()
 
+        bloqueio = None
         for cidade in cidades:
+            if bloqueio:
+                print(f"Pulando {cidade['nome']}: {portal.nome} bloqueado nesta execução.")
+                continue
             print("\n" + "#" * 78)
             print(f"Coleta {portal.nome} · {tipo} · {cidade['nome']}/{cidade['uf']} · modo {modo}")
             print("#" * 78)
@@ -458,6 +490,12 @@ def coletar(
                         rows_cidade = _coletar_por_detalhe(portal, page, cidade, tipo)
                     break
                 except Exception as e:  # noqa: BLE001
+                    if isinstance(e, PortalBloqueado):
+                        # Cidade pela metade distorce as medianas (as faixas de
+                        # preço vêm da mais barata para a mais cara): descarta.
+                        print(f"  ⛔ {e}. {cidade['nome']} descartada nesta execução (histórico preservado).")
+                        bloqueio, rows_cidade = str(e), []
+                        break
                     if "crash" not in str(e).lower() or tentativa == 2:
                         raise
                     print(f"  ⚠️  Aba travou em {cidade['nome']} ({e}); reabrindo e tentando de novo.")
@@ -478,7 +516,7 @@ def coletar(
         herdadas = herdar_campos(current_rows, historico_completo, CAMPOS_HERDADOS)
         if herdadas:
             print(f"\n{herdadas} anúncios já conhecidos herdaram descrição/coords do histórico.")
-        if modo == "listagem":
+        if modo == "listagem" and not bloqueio:
             page.close()
             page = nova_aba()
             _enriquecer_novos(portal, page, current_rows, conhecidos, cidades, tipo, nova_aba)

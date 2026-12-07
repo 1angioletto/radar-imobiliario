@@ -112,6 +112,7 @@ class PortalVivaReal(PortalBase):
     por_pagina = 30
     max_paginas = 50  # a página 51+ devolve 404
     suporta_faixa_preco = True
+    detecta_bloqueio = True  # Cloudflare corta após ~70 páginas seguidas
     espera_detalhe_ms = 2500
 
     # ─── URLs ────────────────────────────────────────────────────────────────

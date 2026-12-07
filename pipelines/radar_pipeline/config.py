@@ -25,6 +25,10 @@ PAUSA_ENTRE_PAGINAS_S = float(os.getenv("RADAR_PAUSA_PAGINAS_S", "2"))
 # Na listagem cada página custa poucos segundos; vai até acabar a cidade
 # (a OLX mostra 50 por página e para sozinha quando não há mais resultados).
 MAX_PAGINAS_LISTAGEM = int(os.getenv("RADAR_MAX_PAGINAS_LISTAGEM", "50"))
+# Portal que bloqueia por excesso de acessos (VivaReal): espera e tenta de
+# novo antes de desistir da cidade.
+ESPERA_BLOQUEIO_S = float(os.getenv("RADAR_ESPERA_BLOQUEIO_S", "300"))
+ESPERAS_BLOQUEIO = int(os.getenv("RADAR_ESPERAS_BLOQUEIO", "2"))
 # Quantos anúncios NOVOS por execução abrir para buscar a descrição completa.
 # 0 = só listagem (mais rápido). Anúncios já conhecidos herdam do histórico.
 MAX_DETALHES_NOVOS = int(os.getenv("RADAR_MAX_DETALHES", "40"))
