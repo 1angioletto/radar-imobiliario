@@ -16,6 +16,7 @@ export interface Conta {
   vencida: boolean;
   papel: "cliente" | "admin";
   segmento: Segmento | null;
+  assinatura: { status: "aguardando" | "ativa" | "cancelada"; plano_id: string; ultimo_pagamento?: string | null } | null;
 }
 
 export type Situacao = "teste" | "ativo" | "vencendo" | "vencido" | "desativado";
@@ -120,6 +121,18 @@ export const admin = {
   planos: () => req<PlanoCatalogo[]>("/api/admin/planos"),
   salvarPlano: (p: PlanoCatalogo) => req<PlanoCatalogo>(`/api/admin/planos/${p.id}`, json("PUT", p)),
   cidades: () => req<string[]>("/api/admin/cidades"),
+};
+
+export type PlanoPublico = Pick<PlanoCatalogo, "id" | "nome" | "modulos" | "max_cidades" | "dias" | "preco_centavos" | "descricao">;
+export type FormaPagamento = "mensal" | "avulso";
+
+/** Planos à venda (público, sem login) e checkout no Asaas. */
+export const pagamentos = {
+  planos: () => req<PlanoPublico[]>("/api/planos"),
+  cidades: () => req<string[]>("/api/pagamentos/cidades"),
+  checkout: (d: { plano_id: string; cidades: string[]; forma: FormaPagamento; nome: string; cpf_cnpj: string }) =>
+    req<{ pedido: string; url: string }>("/api/pagamentos/checkout", json("POST", d)),
+  cancelarAssinatura: () => req("/api/pagamentos/assinatura/cancelar", { method: "POST" }),
 };
 
 export const api = {

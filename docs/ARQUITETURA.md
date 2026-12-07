@@ -135,7 +135,7 @@ sem nuvem; recarrega sozinho quando os CSVs ou o SQL mudam.
 ### 2.4 Site — `frontend/` (Next.js 16, React 19, Tailwind 4, Cloud Run `radar-imobiliario`)
 
 - **Rotas**: `/entrar` (login), `/venda/…` e `/aluguel/…` (visão geral,
-  oportunidades, mapa, regiões, analista IA), `/admin`. `/` → `/venda`.
+  oportunidades, mapa, regiões, analista IA), `/admin`, `/planos`. `/` é a página de vendas.
 - **Módulos**: uma configuração por módulo em `src/lib/modulos.ts` (rótulos,
   formato de preço, KPIs, ordenações) — mesmas páginas e componentes.
 - **Bibliotecas**: TanStack Query (cache), nuqs (filtros na URL — links
@@ -178,6 +178,8 @@ sequenceDiagram
   liberar acesso por e-mail (convite se ainda não tem cadastro), editor de planos.
 - **Terminal** (equivalente): `cd backend && python -m app.admin plano|liberar|papel|ver|listar|planos`.
 - A checagem é **sempre no servidor**; o admin não consegue tirar o próprio acesso.
+- **Venda dos planos**: página de vendas na raiz do site (`/`) e checkout em `/planos`, com assinatura
+  mensal ou avulso pelo **Asaas** (Pix, boleto ou cartão). Detalhes e configuração: [PAGAMENTOS.md](PAGAMENTOS.md).
 
 ---
 

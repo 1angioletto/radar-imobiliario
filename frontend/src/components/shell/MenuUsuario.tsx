@@ -1,7 +1,7 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { LogOut, ShieldCheck } from "lucide-react";
+import { CreditCard, LogOut, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useConta, useSessao } from "@/lib/auth";
 import { MODULOS } from "@/lib/modulos";
@@ -47,6 +47,12 @@ export default function MenuUsuario() {
               )}
             </div>
           )}
+          <Link
+            href="/planos"
+            className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-surface-2 text-sm font-medium hover:bg-surface-3"
+          >
+            <CreditCard size={15} /> Meu plano
+          </Link>
           {conta?.papel === "admin" && (
             <Link
               href="/admin"

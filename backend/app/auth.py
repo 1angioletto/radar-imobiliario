@@ -58,6 +58,7 @@ class Conta(BaseModel):
     ativo: bool = True
     papel: str = "cliente"  # "admin" acessa o painel /admin
     segmento: Optional[str] = None  # None = ainda não escolheu (o site pergunta)
+    assinatura: Optional[dict] = None  # assinatura mensal no Asaas (services/pagamentos.py)
 
     @property
     def vencida(self) -> bool:

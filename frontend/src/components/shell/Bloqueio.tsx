@@ -28,18 +28,22 @@ export default function Bloqueio({ conta, modulo }: { conta: Conta; modulo: Modu
           ? `O plano ${conta.plano} terminou. Renove para voltar a ver as oportunidades e o termômetro de bairros.`
           : `${cfg.descricao} Seu plano atual (${conta.plano}) não inclui este módulo.`}
       </p>
+      <Link
+        href="/planos"
+        className="mt-6 inline-flex h-11 items-center gap-2 rounded-xl bg-brand-strong px-5 text-sm font-medium text-white hover:bg-brand"
+      >
+        <Lock size={16} /> {vencida ? "Renovar plano" : "Ver planos"}
+      </Link>
       {CONTATO ? (
         <a
           href={CONTATO}
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-6 inline-flex h-11 items-center gap-2 rounded-xl bg-brand-strong px-5 text-sm font-medium text-white hover:bg-brand"
+          className="mt-3 flex items-center justify-center gap-2 text-sm text-muted hover:text-text"
         >
-          <MessageCircle size={16} /> {vencida ? "Renovar plano" : "Quero adicionar"}
+          <MessageCircle size={15} /> Prefere falar com a gente?
         </a>
-      ) : (
-        <p className="mt-6 text-sm text-muted">Fale com a nossa equipe para {vencida ? "renovar" : "adicionar este módulo"}.</p>
-      )}
+      ) : null}
       {!vencida && outro && (
         <p className="mt-4 text-sm">
           <Link href={`/${outro}`} className="text-brand-strong hover:underline dark:text-brand">

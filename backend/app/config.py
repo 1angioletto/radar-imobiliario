@@ -32,6 +32,13 @@ class Settings(BaseSettings):
     # Login obrigatório nos endpoints de dados (False só para dev/testes)
     auth_obrigatorio: bool = True
 
+    # Pagamentos (Asaas). Sem chave, o checkout responde "ainda não configurado".
+    asaas_url: str = "https://api-sandbox.asaas.com/v3"
+    asaas_api_key: str = ""
+    asaas_webhook_token: str = ""  # cabeçalho asaas-access-token dos webhooks
+    # dias para pagar uma cobrança avulsa (Pix/boleto/cartão na página do Asaas)
+    asaas_dias_vencimento: int = 3
+
     @property
     def modo_local(self) -> bool:
         return self.fonte_dados.lower() == "local"

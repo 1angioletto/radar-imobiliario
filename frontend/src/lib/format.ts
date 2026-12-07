@@ -52,3 +52,8 @@ export const COR_TOM: Record<Tom, string> = {
   fraca: "var(--fraca)",
   sem: "var(--sem)",
 };
+
+/** Centavos → "R$ 49,90". */
+export function precoCentavos(centavos: number): string {
+  return (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
