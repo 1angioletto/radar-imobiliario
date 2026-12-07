@@ -1,0 +1,11 @@
+# Enviado ao Cloud Build no `gcloud run jobs deploy --source pipelines`
+.gcloudignore
+coletores/
+uploads_bigquery/
+debug/
+airflow/
+tests/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.csv

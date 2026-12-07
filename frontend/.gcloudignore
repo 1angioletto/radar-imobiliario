@@ -1,0 +1,9 @@
+# Enviado ao Cloud Build no `gcloud run deploy --source frontend`
+# (.env.production É enviado: tem a URL pública da API, usada no build)
+.gcloudignore
+node_modules/
+.next/
+.env
+.env*.local
+*.tsbuildinfo
+next-env.d.ts
