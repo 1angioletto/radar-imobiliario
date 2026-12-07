@@ -1,10 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { CreditCard, Mail, Users } from "lucide-react";
+import { BadgeDollarSign, CreditCard, Mail, Users } from "lucide-react";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 import Convites from "@/components/admin/Convites";
 import Planos from "@/components/admin/Planos";
+import Precos from "@/components/admin/Precos";
 import Usuarios from "@/components/admin/Usuarios";
 import Kpi from "@/components/ui/Kpi";
 import { PageHeader } from "@/components/ui/primitives";
@@ -14,7 +15,8 @@ import { cn } from "@/lib/cn";
 const ABAS = [
   { id: "usuarios", rotulo: "Usuários", Icone: Users },
   { id: "convites", rotulo: "Liberar acesso", Icone: Mail },
-  { id: "planos", rotulo: "Planos", Icone: CreditCard },
+  { id: "precos", rotulo: "Preços", Icone: BadgeDollarSign },
+  { id: "planos", rotulo: "Planos (liberação manual)", Icone: CreditCard },
 ] as const;
 
 export default function PainelAdmin() {
@@ -50,6 +52,7 @@ export default function PainelAdmin() {
 
       {aba === "usuarios" && <Usuarios />}
       {aba === "convites" && <Convites />}
+      {aba === "precos" && <Precos />}
       {aba === "planos" && <Planos />}
     </div>
   );

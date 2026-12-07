@@ -20,8 +20,10 @@ def _resposta(conta: Conta) -> dict:
         "vencida": conta.vencida,
         "papel": conta.papel,
         "segmento": conta.segmento,
+        "usuarios": conta.usuarios,
+        "membro_de_equipe": conta.titular is not None,
         "assinatura": (
-            {k: conta.assinatura.get(k) for k in ("status", "plano_id", "ultimo_pagamento")} if conta.assinatura else None
+            {k: conta.assinatura.get(k) for k in ("status", "plano", "ultimo_pagamento")} if conta.assinatura else None
         ),
     }
 

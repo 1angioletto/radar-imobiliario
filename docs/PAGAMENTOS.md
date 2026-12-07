@@ -1,6 +1,7 @@
 # Pagamentos — Asaas
 
-O site vende os planos do catálogo (`/admin` → Planos) com **assinatura mensal** ou **pagamento avulso**.
+O cliente **monta o plano**: módulos (Aluguel e/ou Venda) × cidades + usuários. Paga com **assinatura mensal**
+ou **pagamento avulso**.
 O cliente escolhe Pix, boleto ou cartão na página segura do Asaas; o plano é liberado sozinho
 quando o Asaas confirma o pagamento (webhook).
 
@@ -14,15 +15,36 @@ cliente paga no Asaas ──▶ webhook /api/pagamentos/webhook ──▶ API co
 | Onde | O quê |
 |---|---|
 | `backend/app/services/pagamentos.py` | checkout, cancelamento, webhook, crédito idempotente |
-| `backend/app/routers/pagamentos.py` | `GET /api/planos` (público), `POST /api/pagamentos/checkout`, `POST /api/pagamentos/assinatura/cancelar`, `POST /api/pagamentos/webhook` |
+| `backend/app/services/precos.py` | tabela de preços (`config/precos`) e cálculo — espelhado em `frontend/src/lib/precos.ts` |
+| `backend/app/services/equipe.py` | equipe da imobiliária: convidar, listar, remover |
+| `backend/app/routers/pagamentos.py` | `GET /api/precos` e `/api/precos/cidades` (públicos), `POST /api/pagamentos/checkout`, `POST /api/pagamentos/assinatura/cancelar`, `POST /api/pagamentos/webhook` |
+| `backend/app/routers/equipe.py` | `GET/POST /api/equipe`, `DELETE /api/equipe/{email}` (só o titular) |
 | `frontend/src/app/page.tsx` | página de vendas (raiz do site) |
-| `frontend/src/app/planos/page.tsx` | escolha do plano, cidades, forma de pagamento e checkout |
+| `frontend/src/app/planos/page.tsx` | "Meu plano": montar o plano, pagar, cancelar, gerenciar a equipe |
+| `frontend/src/components/vendas/SimuladorPreco.tsx` | simulador de preço da página de vendas |
 | Firestore | `pedidos/{id}`, `pagamentos_creditados/{payment_id}`, `contas/{uid}.assinatura` e `.asaas_cliente` |
 
-**Regras**
-- Plano com preço **R$ 0** não é vendido (aparece "Em breve"). Defina os preços em `/admin` → Planos.
-- Mensal: cada cobrança paga soma **31 dias**. Avulso: soma os **dias do plano**. Se o cliente renova o mesmo
-  plano antes de vencer, os dias são somados ao fim do período atual.
+**Preço (definido em `/admin` → Preços)**
+
+```
+preço/mês = Σ (valor do módulo por cidade) × nº de cidades
+          − desconto do pacote (%; só quando leva Aluguel + Venda)
+          + (usuários − usuários incluídos) × valor por usuário extra
+```
+- Módulo com valor **R$ 0** não é vendido (aparece "Em breve"). O avulso cobra o mesmo valor por `dias_avulso`.
+- O preço é **sempre recalculado no servidor** no checkout; o site só mostra a simulação.
+- Público final segue a mesma regra (normalmente Aluguel × 1 cidade, 1 usuário).
+
+**Equipe (imobiliárias)**
+- Quem compra é o **titular**. Com mais de 1 usuário, ele convida a equipe em **Meu plano** pelo e-mail.
+- Membro usa o plano do titular (módulos, cidades, validade); se o titular vence ou é desativado, a equipe perde o acesso junto.
+- Vagas = usuários do plano − 1 (titular) − membros − convites pendentes. Membro não compra plano próprio
+  nem convida; quem é removido fica sem plano.
+- Quem já tem plano próprio ativo ou está em outra equipe não pode ser convidado.
+
+**Regras de cobrança**
+- Mensal: cada cobrança paga soma **31 dias**. Avulso: soma `dias_avulso`. Renovando a **mesma configuração**
+  (módulos, cidades e usuários) antes de vencer, os dias são somados ao fim do período atual.
 - Cada pagamento é creditado **uma única vez**, mesmo com webhook repetido ou `PAYMENT_CONFIRMED` + `PAYMENT_RECEIVED`.
 - O webhook **não confia só no corpo**: busca o pagamento na API do Asaas e confere status e valor.
 - Estorno/chargeback: o pedido fica `estornado` e aparece no log; **o acesso não é retirado sozinho** — revise no `/admin`.
@@ -63,8 +85,8 @@ Em **Integrações → Webhooks → Adicionar**:
 > reativada no painel do Asaas (os eventos ficam guardados por 14 dias).
 
 ### 4. Definir preços e testar
-1. `/admin` → Planos: coloque o preço de cada plano.
-2. No site, entre com uma conta de teste → **Meu plano** → escolha o plano → pague no sandbox
+1. `/admin` → Preços: valor por cidade de cada módulo, desconto do pacote e valor do usuário extra.
+2. No site, entre com uma conta de teste → **Meu plano** → monte o plano → pague no sandbox
    (Pix de teste ou o cartão de teste indicado na documentação do Asaas).
 3. Confira: a validade do plano muda em instantes; em `gcloud run services logs read radar-api` aparece
    `Webhook Asaas PAYMENT_RECEIVED ... creditado`.

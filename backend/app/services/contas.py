@@ -166,6 +166,8 @@ def _validar(dados: dict) -> dict:
         limpo["validade"] = date.fromisoformat(v).isoformat() if v else None
     if "ativo" in dados:
         limpo["ativo"] = bool(dados["ativo"])
+    if "usuarios" in dados:
+        limpo["usuarios"] = max(1, int(dados["usuarios"]))
     if "segmento" in dados:
         if dados["segmento"] not in SEGMENTOS:
             raise ValueError(f"Segmento inválido: {dados['segmento']}")
@@ -246,11 +248,16 @@ def listar_usuarios(busca: str = "", segmento: str = "") -> list[dict]:
             "ativo": d.get("ativo", True),
             "papel": d.get("papel", "cliente"),
             "segmento": d.get("segmento"),
+            "usuarios": d.get("usuarios", 1),
+            "titular": d.get("titular"),
             "criado_em": d.get("criado_em") or login.get("criado_em"),
             "ultimo_acesso": login.get("ultimo_acesso"),
         }
         u["situacao"] = situacao({**d, "validade": u["validade"]})
         usuarios.append(u)
+    emails = {u["uid"]: u["email"] for u in usuarios}
+    for u in usuarios:  # membro de equipe: mostra o e-mail do titular
+        u["titular_email"] = emails.get(u["titular"]) if u["titular"] else None
     if segmento == "sem":
         usuarios = [u for u in usuarios if not u["segmento"]]
     elif segmento:

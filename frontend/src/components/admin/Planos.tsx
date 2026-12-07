@@ -65,7 +65,7 @@ export default function Planos() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-muted">O que você vende. Ao liberar um acesso, escolha um destes planos. Os preços serão usados no pagamento automático.</p>
+        <p className="text-sm text-muted">Pacotes prontos para liberar acesso manualmente (cortesia, parceria, venda por fora). O preço da venda pelo site fica na aba Preços.</p>
         {!criando && (
           <button onClick={() => setCriando(true)} className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border bg-surface px-3 text-sm hover:bg-surface-2">
             <Plus size={15} /> Novo plano

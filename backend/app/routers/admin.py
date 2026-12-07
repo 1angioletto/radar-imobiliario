@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from ..auth import Conta, exigir_admin
 from ..services import bigquery as bq
-from ..services import contas
+from ..services import contas, precos
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(exigir_admin)])
 
@@ -23,6 +23,17 @@ class EdicaoConta(BaseModel):
     ativo: Optional[bool] = None
     papel: Optional[str] = None
     segmento: Optional[str] = None
+    usuarios: Optional[int] = Field(default=None, ge=1, le=500)
+
+
+class TabelaPrecos(BaseModel):
+    modulos: dict[str, int]
+    desconto_pacote_pct: int = 15
+    usuarios_incluidos: int = 1
+    preco_usuario_extra: int = 0
+    max_cidades: int = 10
+    max_usuarios: int = 30
+    dias_avulso: int = 30
 
 
 class AplicarPlano(BaseModel):
@@ -121,6 +132,16 @@ def salvar_plano(pid: str, plano: Plano):
         return contas.salvar_plano(pid.lower(), plano.model_dump())
     except ValueError as e:
         _erro(e)
+
+
+@router.get("/precos")
+def obter_precos():
+    return precos.obter_tabela()
+
+
+@router.put("/precos")
+def salvar_precos(tabela: TabelaPrecos):
+    return precos.salvar_tabela(tabela.model_dump())
 
 
 @router.get("/cidades")

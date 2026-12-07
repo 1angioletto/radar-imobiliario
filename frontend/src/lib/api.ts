@@ -16,7 +16,9 @@ export interface Conta {
   vencida: boolean;
   papel: "cliente" | "admin";
   segmento: Segmento | null;
-  assinatura: { status: "aguardando" | "ativa" | "cancelada"; plano_id: string; ultimo_pagamento?: string | null } | null;
+  assinatura: { status: "aguardando" | "ativa" | "cancelada"; plano?: string; ultimo_pagamento?: string | null } | null;
+  usuarios: number;
+  membro_de_equipe: boolean;
 }
 
 export type Situacao = "teste" | "ativo" | "vencendo" | "vencido" | "desativado";
@@ -32,6 +34,9 @@ export interface UsuarioAdmin {
   ativo: boolean;
   papel: "cliente" | "admin";
   segmento: Segmento | null;
+  usuarios: number;
+  titular: string | null;
+  titular_email: string | null;
   criado_em: string | null;
   ultimo_acesso: string | null;
   situacao: Situacao;
@@ -121,18 +126,42 @@ export const admin = {
   planos: () => req<PlanoCatalogo[]>("/api/admin/planos"),
   salvarPlano: (p: PlanoCatalogo) => req<PlanoCatalogo>(`/api/admin/planos/${p.id}`, json("PUT", p)),
   cidades: () => req<string[]>("/api/admin/cidades"),
+  precos: () => req<TabelaPrecos>("/api/admin/precos"),
+  salvarPrecos: (t: TabelaPrecos) => req<TabelaPrecos>("/api/admin/precos", json("PUT", t)),
 };
 
-export type PlanoPublico = Pick<PlanoCatalogo, "id" | "nome" | "modulos" | "max_cidades" | "dias" | "preco_centavos" | "descricao">;
 export type FormaPagamento = "mensal" | "avulso";
 
-/** Planos à venda (público, sem login) e checkout no Asaas. */
+/** Tabela de preços (centavos): por módulo por cidade, desconto de pacote e usuários extras. */
+export interface TabelaPrecos {
+  modulos: Record<"aluguel" | "venda", number>;
+  desconto_pacote_pct: number;
+  usuarios_incluidos: number;
+  preco_usuario_extra: number;
+  max_cidades: number;
+  max_usuarios: number;
+  dias_avulso: number;
+}
+
+export interface MembroEquipe {
+  uid: string | null;
+  email: string;
+  situacao: "ativo" | "convidado";
+}
+
+/** Preços (público, sem login), checkout no Asaas e equipe do titular. */
 export const pagamentos = {
-  planos: () => req<PlanoPublico[]>("/api/planos"),
-  cidades: () => req<string[]>("/api/pagamentos/cidades"),
-  checkout: (d: { plano_id: string; cidades: string[]; forma: FormaPagamento; nome: string; cpf_cnpj: string }) =>
+  precos: () => req<TabelaPrecos>("/api/precos"),
+  cidades: () => req<string[]>("/api/precos/cidades"),
+  checkout: (d: { modulos: string[]; cidades: string[]; usuarios: number; forma: FormaPagamento; nome: string; cpf_cnpj: string }) =>
     req<{ pedido: string; url: string }>("/api/pagamentos/checkout", json("POST", d)),
   cancelarAssinatura: () => req("/api/pagamentos/assinatura/cancelar", { method: "POST" }),
+};
+
+export const equipe = {
+  listar: () => req<{ usuarios: number; vagas: number; membros: MembroEquipe[] }>("/api/equipe"),
+  convidar: (email: string) => req<MembroEquipe>("/api/equipe", json("POST", { email })),
+  remover: (email: string) => req(`/api/equipe/${encodeURIComponent(email)}`, { method: "DELETE" }),
 };
 
 export const api = {

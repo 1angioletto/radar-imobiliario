@@ -1,4 +1,5 @@
 """Pagamentos (Asaas simulado + Firestore em memória)."""
+import copy
 from datetime import date, timedelta
 
 import pytest
@@ -6,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import auth
 from app.config import get_settings
-from app.services import contas
+from app.services import precos
 from app.services import pagamentos as pg
 
 
@@ -78,15 +79,17 @@ class _Db:
         return _Col(self.cols.setdefault(nome, {}))
 
 
-PLANO = {"id": "aluguel", "nome": "Aluguel", "modulos": ["aluguel"], "max_cidades": 1, "dias": 30,
-         "preco_centavos": 4990, "ativo": True}
+TABELA = {"modulos": {"aluguel": 2990, "venda": 4990}, "desconto_pacote_pct": 20, "usuarios_incluidos": 1,
+          "preco_usuario_extra": 1500, "max_cidades": 5, "max_usuarios": 10, "dias_avulso": 30}
 
 
 @pytest.fixture
 def db(monkeypatch):
     banco = _Db()
     monkeypatch.setattr(pg, "_db", lambda: banco)
-    monkeypatch.setattr(contas, "obter_plano", lambda pid: dict(PLANO, id=pid))
+    monkeypatch.setattr(precos, "_db", lambda: banco)
+    monkeypatch.setattr(pg, "cidades_disponiveis", lambda: {"Boituva", "Sorocaba", "Itu"})
+    banco.collection("config").document("precos").set(copy.deepcopy(TABELA))
     banco.collection("contas").document("u1").set({"email": "a@b.com", "plano": "Teste grátis", "modulos": ["aluguel"]})
     return banco
 
@@ -134,16 +137,17 @@ def test_cpf_cnpj():
 
 
 def test_checkout_avulso_e_credito_unico(db, api_asaas):
-    r = pg.checkout(CONTA, "aluguel", ["Boituva"], "avulso", "Ana Souza", CPF)
+    r = pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF)
     assert r["url"] == "https://asaas/i/1"
     criado = next(c for c in api_asaas.chamadas if c[1] == "/payments")[2]
-    assert criado["billingType"] == "UNDEFINED" and criado["value"] == 49.9 and criado["externalReference"] == r["pedido"]
+    assert criado["billingType"] == "UNDEFINED" and criado["value"] == 29.9 and criado["externalReference"] == r["pedido"]
 
-    api_asaas.pagamentos["pay_1"] = {"id": "pay_1", "status": "RECEIVED", "value": 49.9}
+    api_asaas.pagamentos["pay_1"] = {"id": "pay_1", "status": "RECEIVED", "value": 29.9}
     evento = {"id": "evt_1", "event": "PAYMENT_RECEIVED", "payment": {"id": "pay_1", "externalReference": r["pedido"]}}
     assert pg.processar_webhook(evento) == "creditado"
     conta = db.cols["contas"]["u1"]
-    assert conta["plano_id"] == "aluguel" and conta["cidades"] == ["Boituva"]
+    assert conta["plano_id"] == "sob_medida" and conta["modulos"] == ["aluguel"] and conta["cidades"] == ["Boituva"]
+    assert conta["plano"] == "Aluguel · 1 cidade" and conta["usuarios"] == 1
     assert conta["validade"] == (date.today() + timedelta(days=30)).isoformat()
     # webhook repetido (ou CONFIRMED + RECEIVED) não credita de novo
     assert pg.processar_webhook(evento) == "já creditado"
@@ -151,9 +155,9 @@ def test_checkout_avulso_e_credito_unico(db, api_asaas):
 
 
 def test_webhook_confere_status_e_valor_na_fonte(db, api_asaas):
-    r = pg.checkout(CONTA, "aluguel", ["Boituva"], "avulso", "Ana Souza", CPF)
+    r = pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF)
     ev = {"event": "PAYMENT_CONFIRMED", "payment": {"id": "pay_1", "externalReference": r["pedido"]}}
-    api_asaas.pagamentos["pay_1"] = {"id": "pay_1", "status": "PENDING", "value": 49.9}
+    api_asaas.pagamentos["pay_1"] = {"id": "pay_1", "status": "PENDING", "value": 29.9}
     assert pg.processar_webhook(ev).startswith("ignorado")       # corpo diz pago, API diz pendente
     api_asaas.pagamentos["pay_1"] = {"id": "pay_1", "status": "CONFIRMED", "value": 1.0}
     assert pg.processar_webhook(ev).startswith("ignorado")       # valor menor que o pedido
@@ -161,19 +165,19 @@ def test_webhook_confere_status_e_valor_na_fonte(db, api_asaas):
 
 
 def test_assinatura_mensal_renova_a_partir_do_fim(db, api_asaas):
-    r = pg.checkout(CONTA, "aluguel", ["Boituva"], "mensal", "Ana Souza", CPF)
+    r = pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "mensal", "Ana Souza", CPF)
     assert r["url"] == "https://asaas/i/s1"
     assert db.cols["contas"]["u1"]["assinatura"]["status"] == "aguardando"
-    pg.checkout(CONTA, "aluguel", ["Boituva"], "mensal", "Ana Souza", CPF)  # tentou de novo antes de pagar
+    pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "mensal", "Ana Souza", CPF)  # tentou de novo antes de pagar
     assert ("DELETE", "/subscriptions/sub_1", None) in api_asaas.chamadas  # a pendente anterior é removida
     api_asaas.chamadas.clear()
     with pytest.raises(pg.ErroPagamento):  # já tem assinatura (aguardando não bloqueia; ativa bloqueia)
         db.cols["contas"]["u1"]["assinatura"]["status"] = "ativa"
-        pg.checkout(CONTA, "aluguel", ["Boituva"], "mensal", "Ana Souza", CPF)
+        pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "mensal", "Ana Souza", CPF)
 
     # cobranças da assinatura chegam ligadas pelo campo subscription
     for i, pid in enumerate(["pay_s1", "pay_s2"], start=1):
-        api_asaas.pagamentos[pid] = {"id": pid, "status": "RECEIVED", "value": 49.9}
+        api_asaas.pagamentos[pid] = {"id": pid, "status": "RECEIVED", "value": 29.9}
         assert pg.processar_webhook({"event": "PAYMENT_RECEIVED", "payment": {"id": pid, "subscription": "sub_1"}}) == "creditado"
         assert db.cols["contas"]["u1"]["validade"] == (date.today() + timedelta(days=31 * i)).isoformat()
     assert db.cols["contas"]["u1"]["assinatura"]["status"] == "ativa"
@@ -182,15 +186,33 @@ def test_assinatura_mensal_renova_a_partir_do_fim(db, api_asaas):
     assert ("DELETE", "/subscriptions/sub_1", None) in api_asaas.chamadas
 
 
-def test_checkout_recusa_dados_ruins(db, api_asaas, monkeypatch):
+def test_checkout_recusa_dados_ruins(db, api_asaas):
     with pytest.raises(pg.ErroPagamento):
-        pg.checkout(CONTA, "aluguel", ["Boituva"], "avulso", "Ana", "000.000.000-00")
-    with pytest.raises(ValueError):  # plano de 1 cidade com 2 cidades
-        pg.checkout(CONTA, "aluguel", ["Boituva", "Itu"], "avulso", "Ana Souza", CPF)
-    monkeypatch.setattr(contas, "obter_plano", lambda pid: dict(PLANO, preco_centavos=0))
-    with pytest.raises(pg.ErroPagamento):  # plano sem preço não é vendido
-        pg.checkout(CONTA, "aluguel", ["Boituva"], "avulso", "Ana Souza", CPF)
+        pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana", "000.000.000-00")
+    with pytest.raises(pg.ErroPagamento):  # cidade não atendida
+        pg.checkout(CONTA, ["aluguel"], ["Paris"], 1, "avulso", "Ana Souza", CPF)
+    with pytest.raises(pg.ErroPagamento):  # sem módulo
+        pg.checkout(CONTA, [], ["Boituva"], 1, "avulso", "Ana Souza", CPF)
+    with pytest.raises(pg.ErroPagamento):  # acima do limite de usuários
+        pg.checkout(CONTA, ["venda"], ["Boituva"], 50, "avulso", "Ana Souza", CPF)
+    with pytest.raises(pg.ErroPagamento):  # membro de equipe não compra plano próprio
+        pg.checkout(CONTA.model_copy(update={"titular": "dono"}), ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF)
+    db.cols["config"]["precos"]["modulos"]["aluguel"] = 0
+    with pytest.raises(pg.ErroPagamento):  # módulo sem preço não é vendido
+        pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF)
     assert not api_asaas.chamadas
+
+
+def test_imobiliaria_pacote_cidades_e_usuarios(db, api_asaas):
+    r = pg.checkout(CONTA, ["venda", "aluguel"], ["Sorocaba", "Boituva"], 4, "mensal", "Imob LTDA", "11.222.333/0001-81")
+    # (49,90 + 29,90) × 2 cidades = 159,60 − 20% = 127,68 + 3 usuários extras × 15,00 = 172,68
+    assert r["cotacao"]["total"] == 17268
+    assert next(c for c in api_asaas.chamadas if c[1] == "/subscriptions")[2]["value"] == 172.68
+    api_asaas.pagamentos["pay_s1"] = {"id": "pay_s1", "status": "CONFIRMED", "value": 172.68}
+    assert pg.processar_webhook({"event": "PAYMENT_CONFIRMED", "payment": {"id": "pay_s1", "subscription": "sub_1"}}) == "creditado"
+    conta = db.cols["contas"]["u1"]
+    assert conta["modulos"] == ["venda", "aluguel"] and conta["cidades"] == ["Boituva", "Sorocaba"] and conta["usuarios"] == 4
+    assert conta["plano"] == "Venda + Aluguel · 2 cidades · 4 usuários"
 
 
 def test_webhook_exige_token(monkeypatch):
@@ -207,13 +229,11 @@ def test_webhook_exige_token(monkeypatch):
     assert r.status_code == 200 and r.json()["resultado"] == "ignorado"
 
 
-def test_checkout_sem_chave_responde_503(monkeypatch):
+def test_checkout_sem_chave_responde_503(monkeypatch, db):
     from app.main import app
 
     monkeypatch.setattr(get_settings(), "warmup_habilitado", False)
     monkeypatch.setattr(get_settings(), "asaas_api_key", "")
-    monkeypatch.setattr(pg, "_db", lambda: _Db())
-    monkeypatch.setattr(contas, "obter_plano", lambda pid: dict(PLANO, id=pid))
     r = TestClient(app).post("/api/pagamentos/checkout", json={
-        "plano_id": "aluguel", "cidades": ["Boituva"], "forma": "avulso", "nome": "Ana Souza", "cpf_cnpj": CPF})
+        "modulos": ["aluguel"], "cidades": ["Boituva"], "forma": "avulso", "nome": "Ana Souza", "cpf_cnpj": CPF})
     assert r.status_code == 503

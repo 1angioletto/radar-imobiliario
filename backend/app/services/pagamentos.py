@@ -10,8 +10,11 @@ Fluxo:
    Cada pagamento é creditado uma única vez (`pagamentos_creditados/{payment_id}`),
    mesmo que o webhook chegue repetido ou que CONFIRMED e RECEIVED cheguem os dois.
 
+O cliente monta o plano: módulos × cidades + usuários (services/precos.py);
+o preço é sempre calculado aqui no servidor.
+
 Coleções no Firestore: pedidos/{id}, pagamentos_creditados/{payment_id};
-em contas/{uid}: asaas_cliente e assinatura {id, pedido, plano_id, status}.
+em contas/{uid}: asaas_cliente, plano_chave, usuarios e assinatura {id, pedido, plano, status}.
 """
 import logging
 import re
@@ -23,7 +26,7 @@ import requests
 
 from ..auth import Conta, _db
 from ..config import get_settings
-from . import contas
+from . import precos
 
 logger = logging.getLogger(__name__)
 
@@ -111,8 +114,17 @@ def _cliente_asaas(conta: Conta, dados_conta: dict, nome: str, cpf_cnpj: str) ->
     return cliente_id
 
 
-def checkout(conta: Conta, plano_id: str, cidades: list[str], forma: str, nome: str, cpf_cnpj: str) -> dict:
-    """Cria o pedido e a cobrança; devolve {pedido, url} da fatura do Asaas."""
+def cidades_disponiveis() -> set[str]:
+    from . import bigquery as bq  # import tardio: testes não precisam do BigQuery
+
+    return set(bq.obter_facets("venda")["cidades"]) | set(bq.obter_facets("aluguel")["cidades"])
+
+
+def checkout(conta: Conta, modulos: list[str], cidades: list[str], usuarios: int, forma: str,
+             nome: str, cpf_cnpj: str) -> dict:
+    """Calcula o preço, cria o pedido e a cobrança; devolve {pedido, url, cotacao}."""
+    if conta.titular:
+        raise ErroPagamento("Seu acesso é pela equipe da sua imobiliária. Fale com o responsável pela conta.")
     if forma not in FORMAS:
         raise ErroPagamento("Forma de pagamento inválida.")
     nome = (nome or "").strip()[:100]
@@ -120,37 +132,45 @@ def checkout(conta: Conta, plano_id: str, cidades: list[str], forma: str, nome: 
         raise ErroPagamento("Informe o nome completo ou a razão social.")
     if not cpf_cnpj_valido(cpf_cnpj):
         raise ErroPagamento("CPF ou CNPJ inválido.")
-    plano = contas.obter_plano(plano_id)
-    if not plano.get("ativo", True) or int(plano.get("preco_centavos") or 0) <= 0:
-        raise ErroPagamento("Este plano ainda não está à venda.")
-    contas.dados_de_plano(plano_id, cidades)  # valida o limite de cidades
+    modulos, cidades, usuarios = precos.normalizar(modulos, cidades, usuarios)
+    desconhecidas = set(cidades) - cidades_disponiveis()
+    if desconhecidas:
+        raise ErroPagamento(f"Cidade não atendida: {', '.join(sorted(desconhecidas))}.")
+    tabela = precos.obter_tabela()
+    try:
+        cotacao = precos.cotar(tabela, modulos, len(cidades), usuarios)
+    except ValueError as e:
+        raise ErroPagamento(str(e)) from e
 
     db = _db()
     dados_conta = (db.collection("contas").document(conta.uid).get().to_dict()) or {}
     assinatura = dados_conta.get("assinatura") or {}
     if forma == "mensal" and assinatura.get("status") == "ativa":
-        raise ErroPagamento("Você já tem uma assinatura ativa. Cancele a atual para trocar de plano.")
-
+        raise ErroPagamento("Você já tem uma assinatura ativa. Cancele a atual para mudar o plano.")
     if forma == "mensal" and assinatura.get("status") == "aguardando" and assinatura.get("id"):
         # tentativa anterior abandonada antes de pagar: não deixa duas assinaturas abertas
         try:
             asaas("DELETE", f"/subscriptions/{assinatura['id']}")
         except ErroPagamento:
             logger.warning("Não consegui remover a assinatura pendente %s", assinatura["id"])
+
     cliente = _cliente_asaas(conta, dados_conta, nome, _digitos(cpf_cnpj))
-    valor = round(int(plano["preco_centavos"]) / 100, 2)
+    valor = round(cotacao["total"] / 100, 2)
+    dias = 31 if forma == "mensal" else int(tabela["dias_avulso"])
+    nome_plano = precos.nome_plano(modulos, len(cidades), usuarios)
+    descricao = f"Radar Imobiliário · {nome_plano} · {', '.join(cidades)}" + (" (mensal)" if forma == "mensal" else f" ({dias} dias)")
     pedido_id = uuid.uuid4().hex
-    descricao = f"Radar Imobiliário · plano {plano['nome']}" + (" (mensal)" if forma == "mensal" else f" ({plano['dias']} dias)")
     pedido = {
-        "uid": conta.uid, "email": conta.email, "plano_id": plano_id, "cidades": cidades, "forma": forma,
-        "valor_centavos": int(plano["preco_centavos"]), "status": "aguardando", "criado_em": _agora(),
+        "uid": conta.uid, "email": conta.email, "modulos": modulos, "cidades": cidades, "usuarios": usuarios,
+        "forma": forma, "dias": dias, "nome_plano": nome_plano, "cotacao": cotacao,
+        "valor_centavos": cotacao["total"], "status": "aguardando", "criado_em": _agora(),
     }
     ref = db.collection("pedidos").document(pedido_id)
     ref.set(pedido)
 
     if forma == "avulso":
         pagamento = asaas("POST", "/payments", json={
-            "customer": cliente, "billingType": "UNDEFINED", "value": valor, "description": descricao,
+            "customer": cliente, "billingType": "UNDEFINED", "value": valor, "description": descricao[:500],
             "dueDate": (date.today() + timedelta(days=get_settings().asaas_dias_vencimento)).isoformat(),
             "externalReference": pedido_id,
         })
@@ -159,18 +179,18 @@ def checkout(conta: Conta, plano_id: str, cidades: list[str], forma: str, nome: 
     else:
         sub = asaas("POST", "/subscriptions", json={
             "customer": cliente, "billingType": "UNDEFINED", "value": valor, "cycle": "MONTHLY",
-            "nextDueDate": date.today().isoformat(), "description": descricao, "externalReference": pedido_id,
+            "nextDueDate": date.today().isoformat(), "description": descricao[:500], "externalReference": pedido_id,
         })
         ref.set({"asaas_assinatura": sub["id"]}, merge=True)
         db.collection("contas").document(conta.uid).set({"assinatura": {
-            "id": sub["id"], "pedido": pedido_id, "plano_id": plano_id, "status": "aguardando", "desde": _agora(),
+            "id": sub["id"], "pedido": pedido_id, "plano": nome_plano, "status": "aguardando", "desde": _agora(),
         }}, merge=True)
         cobrancas = asaas("GET", f"/subscriptions/{sub['id']}/payments", params={"limit": 1}).get("data") or []
         if not cobrancas:
             raise PagamentoIndisponivel("A assinatura foi criada, mas a 1ª cobrança ainda não saiu. Tente de novo em instantes.")
         url = cobrancas[0]["invoiceUrl"]
-    logger.info("Checkout %s %s %s: pedido %s", conta.email, plano_id, forma, pedido_id)
-    return {"pedido": pedido_id, "url": url}
+    logger.info("Checkout %s %s %s: pedido %s (%s centavos)", conta.email, nome_plano, forma, pedido_id, cotacao["total"])
+    return {"pedido": pedido_id, "url": url, "cotacao": cotacao}
 
 
 def cancelar_assinatura(uid: str) -> dict:
@@ -222,16 +242,14 @@ def creditar(pedido_id: str, pedido: dict, pagamento: dict) -> bool:
             return False
         raise
     try:
-        plano = contas.obter_plano(pedido["plano_id"])
         ref_conta = db.collection("contas").document(pedido["uid"])
         atual = ref_conta.get().to_dict() or {}
-        # cobrança mensal cobre 1 mês; avulso usa a duração do plano
-        dias = 31 if pedido["forma"] == "mensal" else int(plano.get("dias") or 30)
-        mesmo_plano = atual.get("plano_id") == pedido["plano_id"]
+        chave = precos.chave_plano(pedido["modulos"], pedido["cidades"], pedido["usuarios"])
+        mesmo_plano = atual.get("plano_chave") == chave
         novo = {
-            "plano": plano["nome"], "plano_id": pedido["plano_id"], "modulos": plano["modulos"],
-            "cidades": pedido.get("cidades") if plano.get("max_cidades") else [],
-            "validade": _nova_validade(atual.get("validade") if mesmo_plano else None, dias),
+            "plano": pedido["nome_plano"], "plano_id": "sob_medida", "plano_chave": chave,
+            "modulos": pedido["modulos"], "cidades": pedido["cidades"], "usuarios": pedido["usuarios"],
+            "validade": _nova_validade(atual.get("validade") if mesmo_plano else None, int(pedido["dias"])),
             "ativo": True, "atualizado_em": _agora(), "atualizado_por": "asaas",
         }
         if pedido["forma"] == "mensal":
@@ -239,7 +257,7 @@ def creditar(pedido_id: str, pedido: dict, pagamento: dict) -> bool:
         ref_conta.set(novo, merge=True)
         db.collection("pedidos").document(pedido_id).set(
             {"status": "pago", "pago_em": _agora(), "ultimo_pagamento": pagamento["id"]}, merge=True)
-        logger.info("Plano %s liberado para %s até %s", pedido["plano_id"], pedido.get("email"), novo["validade"])
+        logger.info("Plano %s liberado para %s até %s", pedido["nome_plano"], pedido.get("email"), novo["validade"])
         return True
     except Exception:
         marca.delete()  # deixa o Asaas reenviar

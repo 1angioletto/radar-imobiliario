@@ -4,7 +4,7 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import CabecalhoVendas from "@/components/vendas/CabecalhoVendas";
-import VitrinePlanos from "@/components/vendas/VitrinePlanos";
+import SimuladorPreco from "@/components/vendas/SimuladorPreco";
 
 export const metadata: Metadata = {
   title: "Radar Imobiliário · Não pague mais do que o bairro vale",
@@ -33,6 +33,7 @@ const PARA_PROFISSIONAIS = [
 
 const PERGUNTAS = [
   { p: "Preciso de cartão para testar?", r: "Não. O teste de 7 dias é grátis e não pede cartão. Você só paga se escolher um plano." },
+  { p: "Como o preço é calculado?", r: "Cada módulo (Aluguel ou Venda) tem um valor por cidade. Levando os dois, você ganha desconto no pacote. Para imobiliárias, cada usuário além dos incluídos soma um valor por mês." },
   { p: "Como eu pago?", r: "Por Pix, boleto ou cartão de crédito, na página segura do Asaas, nosso parceiro de pagamentos. Pode ser assinatura mensal ou um período avulso." },
   { p: "Posso cancelar quando quiser?", r: "Sim. A assinatura é cancelada em um clique na página do seu plano e o acesso continua até o fim do período já pago." },
   { p: "De onde vêm os dados?", r: "De anúncios públicos de portais imobiliários, atualizados todos os dias. Cada imóvel tem o link para o anúncio original." },
@@ -132,9 +133,9 @@ export default function PaginaVendas() {
 
       <section id="planos" className="scroll-mt-8 border-y bg-surface-2 px-5 py-20">
         <div className="mx-auto max-w-6xl">
-          <h2 className="text-center text-3xl font-semibold tracking-tight">Planos</h2>
-          <p className="mx-auto mt-3 max-w-lg text-center text-muted">Comece com 7 dias grátis. Depois, assinatura mensal ou um período avulso — Pix, boleto ou cartão.</p>
-          <div className="mt-12"><VitrinePlanos /></div>
+          <h2 className="text-center text-3xl font-semibold tracking-tight">Monte seu plano</h2>
+          <p className="mx-auto mt-3 max-w-lg text-center text-muted">Pague só pelas cidades que você quer. Imobiliárias escolhem quantos usuários precisam. Comece com 7 dias grátis.</p>
+          <div className="mt-12"><SimuladorPreco /></div>
         </div>
       </section>
 

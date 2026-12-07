@@ -29,6 +29,7 @@ function EditarUsuario({ u, fechar }: { u: UsuarioAdmin; fechar: () => void }) {
   const [ativo, setAtivo] = useState(u.ativo);
   const [papel, setPapel] = useState(u.papel);
   const [segmento, setSegmento] = useState<Segmento | "">(u.segmento ?? "");
+  const [usuarios, setUsuarios] = useState(String(u.usuarios ?? 1));
   const [erro, setErro] = useState<string | null>(null);
 
   const plano = planos?.find((p) => p.id === planoId);
@@ -42,7 +43,7 @@ function EditarUsuario({ u, fechar }: { u: UsuarioAdmin; fechar: () => void }) {
         if (papel !== u.papel || ativo !== u.ativo || "segmento" in extra) await admin.editarUsuario(u.uid, { papel, ativo, ...extra });
       } else {
         await admin.editarUsuario(u.uid, {
-          plano: nomePlano || "Personalizado", modulos, cidades, ativo, papel,
+          plano: nomePlano || "Personalizado", modulos, cidades, ativo, papel, usuarios: Math.max(1, Number(usuarios) || 1),
           ...(segmento ? { segmento } : {}),
           ...(semVenc ? { sem_vencimento: true } : { validade }),
         });
@@ -98,6 +99,7 @@ function EditarUsuario({ u, fechar }: { u: UsuarioAdmin; fechar: () => void }) {
           <Campo rotulo="Cidades" dica="Nenhuma selecionada = todas as cidades.">
             <Chips opcoes={cidadesDisp} valor={cidades} onChange={setCidades} />
           </Campo>
+          <Campo rotulo="Usuários (titular + equipe)"><input type="number" min={1} value={usuarios} onChange={(e) => setUsuarios(e.target.value)} className={inputCls} /></Campo>
           <Campo rotulo="Validade">
             <div className="mt-1.5 flex items-center gap-3">
               <input type="date" value={validade} disabled={semVenc} onChange={(e) => setValidade(e.target.value)} className={cn(inputCls, "mt-0 max-w-48 disabled:opacity-40")} />
@@ -189,7 +191,10 @@ export default function Usuarios() {
                 <tr key={u.uid} onClick={() => setEditando(u)} className="cursor-pointer border-b last:border-0 hover:bg-surface-2">
                   <td className="px-4 py-3">
                     <p className="flex items-center gap-1.5 font-medium">{u.email}{u.papel === "admin" && <ShieldCheck size={14} className="text-brand-strong dark:text-brand" />}</p>
-                    <p className="text-xs text-muted">desde {dataBr(u.criado_em)}</p>
+                    <p className="text-xs text-muted">
+                      {u.titular ? `equipe de ${u.titular_email ?? "outra conta"}` : `desde ${dataBr(u.criado_em)}`}
+                      {!u.titular && u.usuarios > 1 && ` · ${u.usuarios} usuários`}
+                    </p>
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">{u.segmento ? rotuloSegmento(u.segmento) : <span className="text-muted">—</span>}</td>
                   <td className="px-4 py-3"><p>{u.plano}</p><BadgeSituacao s={u.situacao} /></td>

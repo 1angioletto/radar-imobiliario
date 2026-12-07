@@ -59,6 +59,8 @@ class Conta(BaseModel):
     papel: str = "cliente"  # "admin" acessa o painel /admin
     segmento: Optional[str] = None  # None = ainda não escolheu (o site pergunta)
     assinatura: Optional[dict] = None  # assinatura mensal no Asaas (services/pagamentos.py)
+    usuarios: int = 1  # usuários do plano (titular + equipe)
+    titular: Optional[str] = None  # uid do titular quando é membro de uma equipe
 
     @property
     def vencida(self) -> bool:
@@ -165,13 +167,28 @@ def definir_segmento(uid: str, segmento: str) -> Conta:
 
 
 # ─── Dependências FastAPI ────────────────────────────────────────────────────
+def com_plano_do_titular(conta: Conta) -> Conta:
+    """Membro de equipe usa o plano (módulos, cidades, validade) da conta titular."""
+    if not conta.titular:
+        return conta
+    snap = _db().collection("contas").document(conta.titular).get()
+    dados = snap.to_dict() if snap.exists else None
+    if not dados or not dados.get("ativo", True):
+        return conta.model_copy(update={"plano": "Equipe desativada", "modulos": [], "cidades": []})
+    titular = _para_conta(conta.titular, dados)
+    return conta.model_copy(update={
+        "plano": f"Equipe · {titular.plano}", "modulos": titular.modulos, "cidades": titular.cidades,
+        "validade": titular.validade, "usuarios": titular.usuarios,
+    })
+
+
 def conta_atual(authorization: Optional[str] = Header(default=None)) -> Conta:
     if not _settings.auth_obrigatorio:
         return CONTA_LIVRE
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Entre para acessar os dados.")
     claims = validar_token(authorization.split(" ", 1)[1].strip())
-    conta = carregar_conta(claims["sub"], claims.get("email"))
+    conta = com_plano_do_titular(carregar_conta(claims["sub"], claims.get("email")))
     if not conta.ativo:
         raise HTTPException(status_code=403, detail="Sua conta está desativada. Fale com o suporte.")
     return conta
