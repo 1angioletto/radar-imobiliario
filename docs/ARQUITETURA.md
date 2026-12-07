@@ -268,10 +268,11 @@ marcando tudo como removido.
   1ª coleta fica com idade desconhecida (views usam a "estreia" de cada fonte).
 - **Zap, Imovelweb e Chaves na Mão** existem no código mas nunca foram validados.
 - **Service account Owner** para API e job (privilégio excessivo).
-- **Sem pagamento automático**: planos liberados manualmente pelo painel.
-- **Tela de bloqueio** sem link de contato (`NEXT_PUBLIC_CONTATO_URL` vazio).
-- Avisos de termos de uso dos portais e LGPD: o produto vende inteligência
-  agregada com link ao anúncio original — validar o modelo com advogado.
+- **Pagamento** pronto (Asaas), mas depende da conta e das chaves — ver `docs/PAGAMENTOS.md`.
+- **Termos de uso e Privacidade** (`/termos`, `/privacidade`; dados da empresa em
+  `frontend/src/lib/empresa.ts`): texto-base, não revisado por advogado. O uso de dados
+  dos portais (termos de uso deles) também precisa dessa validação.
+- **Sem domínio próprio** (site em `…run.app`) — passo a passo abaixo.
 
 ---
 
@@ -280,8 +281,21 @@ marcando tudo como removido.
 1. **Cobertura de Sorocaba**: fatiar a listagem por faixa de preço para passar do teto de 2.500.
 2. **Avaliador de imóvel** (faixa de preço justo por comparáveis + PDF para captação) — diferencial para imobiliárias.
 3. **Alertas** (buscas salvas e queda de preço por e-mail/Telegram) — retenção.
-4. **Pagamento automático** (`/planos` + Asaas/Mercado Pago/Stripe + webhook que aplica o plano).
+4. ~~Pagamento automático~~ — feito (Asaas, preço por cidade/usuário, `docs/PAGAMENTOS.md`).
 5. **Tendência de preço por bairro** (série histórica com a coleta diária; preenche `nivel_valorizacao`).
-6. **Organizações** (imobiliária com N usuários e gestor).
+6. ~~Organizações~~ — feito (contas de equipe: titular + membros).
 7. **Operação**: alerta quando o job falhar; service account dedicada com permissões mínimas; corrigir Itu na OLX (o VivaReal já cobre Itu); validar Zap.
-8. Enviar a branch ao GitHub e abrir o PR para `main`.
+8. ~~Enviar a branch ao GitHub e abrir o PR~~ — feito (PR #1, mesclado).
+9. **E-mails automáticos** (boas-vindas, fim do teste, plano vencendo) e **domínio próprio**.
+
+### Domínio próprio (quando comprar)
+1. Registre em https://registro.br (ex.: `radarimobiliario.com.br`).
+2. Verifique o domínio no Google: `gcloud domains verify radarimobiliario.com.br` (abre o Search Console; crie o registro TXT pedido no Registro.br).
+3. Ligue ao site (e, se quiser, a API em `api.`):
+   ```bash
+   gcloud beta run domain-mappings create --service radar-imobiliario --domain radarimobiliario.com.br --region us-central1
+   gcloud beta run domain-mappings create --service radar-imobiliario --domain www.radarimobiliario.com.br --region us-central1
+   ```
+   Crie no Registro.br os registros A/AAAA/CNAME que o comando mostrar; o certificado HTTPS sai sozinho (até ~1 h).
+4. **Login**: adicione o domínio em Identity Platform → Configurações → Domínios autorizados.
+5. **API**: inclua o domínio no CORS (`RADAR_CORS_ORIGINS` da radar-api) e atualize os links em `marketing/marca.md`.

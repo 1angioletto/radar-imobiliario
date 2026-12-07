@@ -120,9 +120,15 @@ def cidades_disponiveis() -> set[str]:
     return set(bq.obter_facets("venda")["cidades"]) | set(bq.obter_facets("aluguel")["cidades"])
 
 
+# versão dos Termos de uso / Política de privacidade (mudou o texto? mude aqui e no site: lib/empresa.ts)
+TERMOS_VERSAO = "2026-12-07"
+
+
 def checkout(conta: Conta, modulos: list[str], cidades: list[str], usuarios: int, forma: str,
-             nome: str, cpf_cnpj: str) -> dict:
+             nome: str, cpf_cnpj: str, aceite_termos: bool = False) -> dict:
     """Calcula o preço, cria o pedido e a cobrança; devolve {pedido, url, cotacao}."""
+    if not aceite_termos:
+        raise ErroPagamento("Para continuar, aceite os Termos de uso e a Política de privacidade.")
     if conta.titular:
         raise ErroPagamento("Seu acesso é pela equipe da sua imobiliária. Fale com o responsável pela conta.")
     if forma not in FORMAS:
@@ -164,6 +170,7 @@ def checkout(conta: Conta, modulos: list[str], cidades: list[str], usuarios: int
         "uid": conta.uid, "email": conta.email, "modulos": modulos, "cidades": cidades, "usuarios": usuarios,
         "forma": forma, "dias": dias, "nome_plano": nome_plano, "cotacao": cotacao,
         "valor_centavos": cotacao["total"], "status": "aguardando", "criado_em": _agora(),
+        "termos_aceitos": {"versao": TERMOS_VERSAO, "em": _agora()},
     }
     ref = db.collection("pedidos").document(pedido_id)
     ref.set(pedido)

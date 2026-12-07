@@ -137,7 +137,7 @@ def test_cpf_cnpj():
 
 
 def test_checkout_avulso_e_credito_unico(db, api_asaas):
-    r = pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF)
+    r = pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF, aceite_termos=True)
     assert r["url"] == "https://asaas/i/1"
     criado = next(c for c in api_asaas.chamadas if c[1] == "/payments")[2]
     assert criado["billingType"] == "UNDEFINED" and criado["value"] == 29.9 and criado["externalReference"] == r["pedido"]
@@ -155,7 +155,7 @@ def test_checkout_avulso_e_credito_unico(db, api_asaas):
 
 
 def test_webhook_confere_status_e_valor_na_fonte(db, api_asaas):
-    r = pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF)
+    r = pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF, aceite_termos=True)
     ev = {"event": "PAYMENT_CONFIRMED", "payment": {"id": "pay_1", "externalReference": r["pedido"]}}
     api_asaas.pagamentos["pay_1"] = {"id": "pay_1", "status": "PENDING", "value": 29.9}
     assert pg.processar_webhook(ev).startswith("ignorado")       # corpo diz pago, API diz pendente
@@ -165,15 +165,15 @@ def test_webhook_confere_status_e_valor_na_fonte(db, api_asaas):
 
 
 def test_assinatura_mensal_renova_a_partir_do_fim(db, api_asaas):
-    r = pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "mensal", "Ana Souza", CPF)
+    r = pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "mensal", "Ana Souza", CPF, aceite_termos=True)
     assert r["url"] == "https://asaas/i/s1"
     assert db.cols["contas"]["u1"]["assinatura"]["status"] == "aguardando"
-    pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "mensal", "Ana Souza", CPF)  # tentou de novo antes de pagar
+    pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "mensal", "Ana Souza", CPF, aceite_termos=True)  # tentou de novo antes de pagar
     assert ("DELETE", "/subscriptions/sub_1", None) in api_asaas.chamadas  # a pendente anterior é removida
     api_asaas.chamadas.clear()
     with pytest.raises(pg.ErroPagamento):  # já tem assinatura (aguardando não bloqueia; ativa bloqueia)
         db.cols["contas"]["u1"]["assinatura"]["status"] = "ativa"
-        pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "mensal", "Ana Souza", CPF)
+        pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "mensal", "Ana Souza", CPF, aceite_termos=True)
 
     # cobranças da assinatura chegam ligadas pelo campo subscription
     for i, pid in enumerate(["pay_s1", "pay_s2"], start=1):
@@ -188,23 +188,23 @@ def test_assinatura_mensal_renova_a_partir_do_fim(db, api_asaas):
 
 def test_checkout_recusa_dados_ruins(db, api_asaas):
     with pytest.raises(pg.ErroPagamento):
-        pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana", "000.000.000-00")
+        pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana", "000.000.000-00", aceite_termos=True)
     with pytest.raises(pg.ErroPagamento):  # cidade não atendida
-        pg.checkout(CONTA, ["aluguel"], ["Paris"], 1, "avulso", "Ana Souza", CPF)
+        pg.checkout(CONTA, ["aluguel"], ["Paris"], 1, "avulso", "Ana Souza", CPF, aceite_termos=True)
     with pytest.raises(pg.ErroPagamento):  # sem módulo
-        pg.checkout(CONTA, [], ["Boituva"], 1, "avulso", "Ana Souza", CPF)
+        pg.checkout(CONTA, [], ["Boituva"], 1, "avulso", "Ana Souza", CPF, aceite_termos=True)
     with pytest.raises(pg.ErroPagamento):  # acima do limite de usuários
-        pg.checkout(CONTA, ["venda"], ["Boituva"], 50, "avulso", "Ana Souza", CPF)
+        pg.checkout(CONTA, ["venda"], ["Boituva"], 50, "avulso", "Ana Souza", CPF, aceite_termos=True)
     with pytest.raises(pg.ErroPagamento):  # membro de equipe não compra plano próprio
-        pg.checkout(CONTA.model_copy(update={"titular": "dono"}), ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF)
+        pg.checkout(CONTA.model_copy(update={"titular": "dono"}), ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF, aceite_termos=True)
     db.cols["config"]["precos"]["modulos"]["aluguel"] = 0
     with pytest.raises(pg.ErroPagamento):  # módulo sem preço não é vendido
-        pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF)
+        pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF, aceite_termos=True)
     assert not api_asaas.chamadas
 
 
 def test_imobiliaria_pacote_cidades_e_usuarios(db, api_asaas):
-    r = pg.checkout(CONTA, ["venda", "aluguel"], ["Sorocaba", "Boituva"], 4, "mensal", "Imob LTDA", "11.222.333/0001-81")
+    r = pg.checkout(CONTA, ["venda", "aluguel"], ["Sorocaba", "Boituva"], 4, "mensal", "Imob LTDA", "11.222.333/0001-81", aceite_termos=True)
     # (49,90 + 29,90) × 2 cidades = 159,60 − 20% = 127,68 + 3 usuários extras × 15,00 = 172,68
     assert r["cotacao"]["total"] == 17268
     assert next(c for c in api_asaas.chamadas if c[1] == "/subscriptions")[2]["value"] == 172.68
@@ -235,5 +235,16 @@ def test_checkout_sem_chave_responde_503(monkeypatch, db):
     monkeypatch.setattr(get_settings(), "warmup_habilitado", False)
     monkeypatch.setattr(get_settings(), "asaas_api_key", "")
     r = TestClient(app).post("/api/pagamentos/checkout", json={
-        "modulos": ["aluguel"], "cidades": ["Boituva"], "forma": "avulso", "nome": "Ana Souza", "cpf_cnpj": CPF})
+        "modulos": ["aluguel"], "cidades": ["Boituva"], "forma": "avulso", "nome": "Ana Souza", "cpf_cnpj": CPF, "aceite_termos": True})
     assert r.status_code == 503
+
+
+def test_checkout_exige_aceite_dos_termos(db):
+    with pytest.raises(ValueError, match="Termos"):
+        pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF)
+
+
+def test_pedido_guarda_versao_dos_termos(db, api_asaas):
+    r = pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF, aceite_termos=True)
+    pedido = db.collection("pedidos").document(r["pedido"]).get().to_dict()
+    assert pedido["termos_aceitos"]["versao"] == pg.TERMOS_VERSAO

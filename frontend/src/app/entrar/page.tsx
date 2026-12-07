@@ -8,6 +8,7 @@ import {
 } from "firebase/auth";
 import { ArrowRight, Check, Flame, KeyRound, Loader2, MapPinned, PiggyBank } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -209,8 +210,10 @@ function Formulario() {
       )}
 
       <p className="mt-8 text-xs leading-relaxed text-muted">
-        Ao continuar você concorda com o uso dos seus dados de acesso para autenticação. Dados de imóveis
-        compilados de anúncios públicos, com link para o anúncio original.
+        {modo === "criar" ? "Ao criar a conta" : "Ao continuar"} você concorda com os{" "}
+        <Link href="/termos" target="_blank" className="underline hover:text-text">Termos de uso</Link> e a{" "}
+        <Link href="/privacidade" target="_blank" className="underline hover:text-text">Política de privacidade</Link>.
+        Dados de imóveis compilados de anúncios públicos, com link para o anúncio original.
       </p>
     </div>
   );

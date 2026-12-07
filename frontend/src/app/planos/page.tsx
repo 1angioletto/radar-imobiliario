@@ -50,14 +50,15 @@ function MontarPlano({ tabela, profissional }: { tabela: TabelaPrecos; profissio
   const [forma, setForma] = useState<FormaPagamento>("mensal");
   const [nome, setNome] = useState("");
   const [doc, setDoc] = useState("");
+  const [aceite, setAceite] = useState(false);
   const { data: cidadesDisp = [], isLoading: carregandoCidades } = useQuery({ queryKey: ["precos", "cidades"], queryFn: pagamentos.cidades });
 
   const c = cotar(tabela, modulos, Math.max(1, cidades.length), usuarios);
   const pagar = useMutation({
-    mutationFn: () => pagamentos.checkout({ modulos, cidades, usuarios, forma, nome, cpf_cnpj: doc }),
+    mutationFn: () => pagamentos.checkout({ modulos, cidades, usuarios, forma, nome, cpf_cnpj: doc, aceite_termos: aceite }),
     onSuccess: ({ url }) => window.location.assign(url), // página segura do Asaas
   });
-  const pronto = modulos.length > 0 && cidades.length > 0 && nome.trim().length >= 3 && doc.replace(/\D/g, "").length >= 11;
+  const pronto = modulos.length > 0 && cidades.length > 0 && nome.trim().length >= 3 && doc.replace(/\D/g, "").length >= 11 && aceite;
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); pagar.mutate(); }} className="grid gap-6 lg:grid-cols-[1fr_20rem]">
@@ -157,6 +158,14 @@ function MontarPlano({ tabela, profissional }: { tabela: TabelaPrecos; profissio
           <span className="text-2xl font-semibold tracking-tight tabular">{precoCentavos(c.total)}</span>
         </div>
         {cidades.length === 0 && <p className="text-xs text-muted">Escolha pelo menos uma cidade.</p>}
+        <label className="flex items-start gap-2.5 text-xs leading-relaxed text-muted">
+          <input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#F78524]" />
+          <span>
+            Li e aceito os <Link href="/termos" target="_blank" className="underline hover:text-text">Termos de uso</Link> e a{" "}
+            <Link href="/privacidade" target="_blank" className="underline hover:text-text">Política de privacidade</Link>.
+            {forma === "mensal" && " A assinatura renova todo mês até eu cancelar."} Posso desistir em até 7 dias com reembolso integral.
+          </span>
+        </label>
         {pagar.error && <p className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">{(pagar.error as Error).message}</p>}
         <button type="submit" disabled={!pronto || pagar.isPending}
           className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#F78524] font-medium text-white hover:bg-[#e2721a] disabled:opacity-50">

@@ -153,7 +153,7 @@ export interface MembroEquipe {
 export const pagamentos = {
   precos: () => req<TabelaPrecos>("/api/precos"),
   cidades: () => req<string[]>("/api/precos/cidades"),
-  checkout: (d: { modulos: string[]; cidades: string[]; usuarios: number; forma: FormaPagamento; nome: string; cpf_cnpj: string }) =>
+  checkout: (d: { modulos: string[]; cidades: string[]; usuarios: number; forma: FormaPagamento; nome: string; cpf_cnpj: string; aceite_termos: boolean }) =>
     req<{ pedido: string; url: string }>("/api/pagamentos/checkout", json("POST", d)),
   cancelarAssinatura: () => req("/api/pagamentos/assinatura/cancelar", { method: "POST" }),
 };
