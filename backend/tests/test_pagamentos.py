@@ -248,3 +248,12 @@ def test_pedido_guarda_versao_dos_termos(db, api_asaas):
     r = pg.checkout(CONTA, ["aluguel"], ["Boituva"], 1, "avulso", "Ana Souza", CPF, aceite_termos=True)
     pedido = db.collection("pedidos").document(r["pedido"]).get().to_dict()
     assert pedido["termos_aceitos"]["versao"] == pg.TERMOS_VERSAO
+
+
+def test_segredos_sem_quebra_de_linha(monkeypatch):
+    from app.config import Settings
+
+    monkeypatch.setenv("RADAR_ASAAS_API_KEY", "$aact_hmlg_abc\n")
+    monkeypatch.setenv("RADAR_ASAAS_WEBHOOK_TOKEN", " tok \n")
+    s = Settings()
+    assert s.asaas_api_key == "$aact_hmlg_abc" and s.asaas_webhook_token == "tok"

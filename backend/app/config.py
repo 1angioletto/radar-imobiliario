@@ -2,6 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,6 +39,12 @@ class Settings(BaseSettings):
     asaas_webhook_token: str = ""  # cabeçalho asaas-access-token dos webhooks
     # dias para pagar uma cobrança avulsa (Pix/boleto/cartão na página do Asaas)
     asaas_dias_vencimento: int = 3
+
+    @field_validator("asaas_url", "asaas_api_key", "asaas_webhook_token")
+    @classmethod
+    def _sem_espacos(cls, v: str) -> str:
+        # segredo colado no console costuma vir com quebra de linha no fim
+        return v.strip()
 
     @property
     def modo_local(self) -> bool:

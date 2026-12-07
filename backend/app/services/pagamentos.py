@@ -63,6 +63,7 @@ def asaas(metodo: str, caminho: str, **kw) -> dict:
             **kw,
         )
     except requests.RequestException as e:
+        logger.error("Asaas %s %s falhou: %s", metodo, caminho, type(e).__name__)
         raise PagamentoIndisponivel("Não foi possível falar com o sistema de pagamentos. Tente de novo.") from e
     if resp.status_code >= 500:
         raise PagamentoIndisponivel("O sistema de pagamentos está instável. Tente de novo em instantes.")
