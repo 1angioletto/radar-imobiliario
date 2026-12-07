@@ -1,5 +1,7 @@
 # Radar Imobiliário
 
+> 📐 Arquitetura completa, recursos no GCP, histórico e próximos passos: [docs/ARQUITETURA.md](docs/ARQUITETURA.md)
+
 Inteligência imobiliária orientada por dados: encontra oportunidades de compra comparando preço/m² com a mediana da região, detecta duplicados e analisa liquidez por bairro. Dados no **BigQuery**, IA com **Vertex AI (Gemini)**, deploy em **Cloud Run**.
 
 ## Arquitetura

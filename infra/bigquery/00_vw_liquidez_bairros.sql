@@ -12,7 +12,8 @@
 -- estoque_ativo              anúncios no ar na última coleta
 -- idade_mediana_estoque      há quantos dias, na mediana, os ativos estão no ar
 -- saidas_90d                 anúncios que saíram do ar (vendido/alugado ou
---                            retirado) detectados nos últimos 90 dias.
+--                            retirado) detectados nos últimos 90 dias, vistos
+--                            até 7 dias antes de sumir.
 --                            Re-anúncio NÃO conta: se há um ativo com a mesma
 --                            chave (bairro, área, quartos, banheiros, vagas),
 --                            o imóvel só trocou de anúncio.
@@ -21,7 +22,8 @@
 --                            < 3 quente · 3–6 equilibrado · > 6 frio)
 --
 -- ── Índice de aquecimento (0–100) e método ───────────────────────────────────
--- 'giro'  (precisa de ≥ 6 coletas nos últimos 90 dias e ≥ 5 saídas):
+-- 'giro'  (precisa de ≥ 6 coletas nos últimos 90 dias, ≥ 5 saídas e a cidade
+--         não bater no teto de ~2.500 anúncios da coleta):
 --         60% meses de estoque (≤ 2 → 100, ≥ 12 → 0)
 --         40% tempo até sair   (≤ 30 dias → 100, ≥ 180 → 0)
 -- 'idade do estoque' (fallback, funciona com 1 coleta):
@@ -69,12 +71,26 @@ mercado AS (
   GROUP BY finalidade, cidade, tipo_imovel
 ),
 
+-- Dias com coleta por mercado: cada carga fica registrada em raw_olx_stage
+-- (append). Une com as datas do histórico para funcionar também sem a stage.
+datas_coleta AS (
+  SELECT
+    IF(LOWER(TRIM(finalidade)) = 'aluguel', 'aluguel', 'venda') AS finalidade,
+    TRIM(cidade) AS cidade,
+    LOWER(TRIM(tipo_imovel)) AS tipo_imovel,
+    data_coleta AS data
+  FROM `radar-imobiliario.real_estate.raw_olx_stage`
+  WHERE data_coleta IS NOT NULL
+  UNION DISTINCT
+  SELECT finalidade, cidade, tipo_imovel, data_ultima_captura FROM base
+),
+
 coletas_recentes AS (
-  SELECT b.finalidade, b.cidade, b.tipo_imovel, COUNT(DISTINCT b.data_ultima_captura) AS coletas_90d
-  FROM base b
+  SELECT d.finalidade, d.cidade, d.tipo_imovel, COUNT(DISTINCT d.data) AS coletas_90d
+  FROM datas_coleta d
   JOIN mercado m USING (finalidade, cidade, tipo_imovel)
-  WHERE b.data_ultima_captura >= DATE_SUB(m.data_ref, INTERVAL 90 DAY)
-  GROUP BY b.finalidade, b.cidade, b.tipo_imovel
+  WHERE d.data >= DATE_SUB(m.data_ref, INTERVAL 90 DAY) AND d.data <= m.data_ref
+  GROUP BY d.finalidade, d.cidade, d.tipo_imovel
 ),
 
 chaves_ativas AS (
@@ -85,7 +101,11 @@ eventos AS (
   SELECT
     b.*,
     m.data_ref,
-    NOT b.ativo AND ca.chave IS NULL AS saiu,
+    -- Saída só conta se o anúncio foi visto até 7 dias antes de sumir: sem
+    -- coleta frequente não se sabe quando saiu (ex.: lacunas de junho/julho,
+    -- dados velhos desativados agora). Re-anúncio (mesma chave ativa) não conta.
+    NOT b.ativo AND ca.chave IS NULL
+      AND DATE_DIFF(b.data_deteccao, b.data_ultima_captura, DAY) <= 7 AS saiu,
     DATE_DIFF(m.data_ref, b.data_entrada, DAY) AS idade_dias,
     -- sem data de publicação e visto uma única vez, o tempo até sair é
     -- desconhecido (não zero)
@@ -128,7 +148,10 @@ com_cidade AS (
     IFNULL(r.coletas_90d, 0) AS coletas_90d,
     m.data_ref,
     IF(a.saidas_90d > 0, ROUND(a.estoque_ativo / (a.saidas_90d / 3), 1), NULL) AS meses_de_estoque,
-    IFNULL(r.coletas_90d, 0) >= 6 AND a.saidas_90d >= 5 AS usa_giro
+    -- mercado que bate no teto da coleta (50 páginas × 50 ≈ 2.500 anúncios):
+    -- a "borda" da lista muda todo dia e as saídas não são confiáveis
+    IFNULL(c.estoque_ativo, 0) >= 2400 AS cidade_truncada,
+    IFNULL(r.coletas_90d, 0) >= 6 AND a.saidas_90d >= 5 AND IFNULL(c.estoque_ativo, 0) < 2400 AS usa_giro
   FROM agregado a
   JOIN mercado m USING (finalidade, cidade, tipo_imovel)
   LEFT JOIN coletas_recentes r USING (finalidade, cidade, tipo_imovel)
@@ -164,6 +187,7 @@ SELECT
   tempo_mediano_ate_sair,
   meses_de_estoque,
   coletas_90d,
+  cidade_truncada,
   data_ref,
   IF(usa_giro, 'giro', 'idade do estoque') AS metodo,
   indice_aquecimento,

@@ -109,6 +109,11 @@ def _carregar(arquivos: list[str]) -> duckdb.DuckDBPyConnection:
             f"SELECT {', '.join(selects)} FROM read_csv('{caminho}', all_varchar=true, header=true)"
         )
     con.execute("CREATE TABLE raw_olx_historico AS " + " UNION ALL ".join(partes))
+    # registro de cargas (no BigQuery é a stage em append); local: vazio
+    con.execute(
+        "CREATE TABLE raw_olx_stage AS SELECT finalidade, cidade, tipo_imovel, data_coleta "
+        "FROM raw_olx_historico WHERE FALSE"
+    )
 
     for sql_view in SQL_VIEWS:
         con.execute(_bq_para_duckdb(sql_view.read_text(encoding="utf-8")))

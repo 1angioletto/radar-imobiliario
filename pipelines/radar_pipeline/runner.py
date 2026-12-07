@@ -60,7 +60,9 @@ def _html_quando_pronto(page, marcador: str, timeout_ms: int = 15000) -> str:
 
 
 # ─── Modo listagem ────────────────────────────────────────────────────────────
-def _coletar_por_listagem(portal, page, cidade: dict, tipo: str, max_pages: int) -> list[dict]:
+def _coletar_por_listagem(
+    portal, page, cidade: dict, tipo: str, max_pages: int, truncadas: set | None = None
+) -> list[dict]:
     linhas: list[dict] = []
     ids: set[str] = set()
     descartes: Counter = Counter()
@@ -125,6 +127,13 @@ def _coletar_por_listagem(portal, page, cidade: dict, tipo: str, max_pages: int)
 
         falhas_seguidas = 0
         time.sleep(config.PAUSA_ENTRE_PAGINAS_S * random.uniform(0.7, 1.4))
+    else:
+        # Chegou ao teto de páginas ainda trazendo anúncios novos: a cidade tem
+        # mais do que conseguimos ver. Os anúncios na "borda" mudam todo dia, então
+        # quem não apareceu NÃO saiu do mercado — a cidade não gera removidos.
+        print(f"  ⚠️  {cidade['nome']}: teto de {max_pages} páginas atingido (lista truncada).")
+        if truncadas is not None:
+            truncadas.add(cidade["nome"])
 
     if descartes:
         print(f"  Descartados na listagem: {dict(descartes)}")
@@ -246,22 +255,36 @@ def _coletar_por_detalhe(portal, page, cidade: dict, tipo: str) -> list[dict]:
 
 
 # ─── Orquestração ────────────────────────────────────────────────────────────
-def dividir_historico(historico: list[dict], atuais: list[dict], fracao_minima: float):
+def dividir_historico(
+    historico: list[dict],
+    atuais: list[dict],
+    fracao_minima: float,
+    truncadas: set | frozenset = frozenset(),
+    dias_recentes: int = 14,
+    hoje: str | None = None,
+):
     """Separa o histórico em (comparar, preservar, cidades_incompletas).
 
-    Cidade que voltou com menos de `fracao_minima` do estoque ativo anterior
-    (e tinha ≥ 10 ativos) provavelmente teve página falha ou bloqueada: só os
-    anúncios vistos agora entram na comparação, então ninguém dela é marcado
-    como removido — senão viram "vendas" falsas no termômetro.
+    Cidade incompleta = só os anúncios vistos agora entram na comparação, então
+    ninguém dela é marcado como removido (senão viram "vendas" falsas):
+    - voltou com menos de `fracao_minima` do estoque ativo RECENTE (visto nos
+      últimos `dias_recentes` dias; dados velhos não servem de régua), ou
+    - bateu no teto de páginas (`truncadas`).
     """
+    from datetime import date, timedelta
+
+    corte = (date.fromisoformat(hoje) if hoje else date.today()) - timedelta(days=dias_recentes)
     atuais_por_cidade = Counter(r.get("cidade") for r in atuais)
     ativos_antes = Counter(
-        r.get("cidade") for r in historico if str(r.get("ativo")).lower() != "false"
+        r.get("cidade")
+        for r in historico
+        if str(r.get("ativo")).lower() != "false"
+        and str(r.get("data_ultima_captura") or r.get("data_coleta") or "")[:10] >= corte.isoformat()
     )
     incompletas = {
         c: (n, ativos_antes[c])
         for c, n in atuais_por_cidade.items()
-        if ativos_antes[c] >= 10 and n < fracao_minima * ativos_antes[c]
+        if c in truncadas or (ativos_antes[c] >= 10 and n < fracao_minima * ativos_antes[c])
     }
     chaves_atuais = {get_row_unique_key(r) for r in atuais}
     comparar = [
@@ -302,6 +325,7 @@ def coletar(
     inicio_total = time.monotonic()
 
     all_rows: list[dict] = []
+    truncadas: set[str] = set()  # cidades que bateram no teto de páginas
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
@@ -350,7 +374,7 @@ def coletar(
                 try:
                     if modo == "listagem":
                         rows_cidade = _coletar_por_listagem(
-                            portal, page, cidade, tipo, config.MAX_PAGINAS_LISTAGEM
+                            portal, page, cidade, tipo, config.MAX_PAGINAS_LISTAGEM, truncadas
                         )
                     else:
                         rows_cidade = _coletar_por_detalhe(portal, page, cidade, tipo)
@@ -402,7 +426,7 @@ def coletar(
     # falhou (bloqueio, timeout, coleta parcial via --cidades) não pode ter
     # todos os anúncios marcados como "removidos".
     previous_rows, historico_outras_cidades, incompletas = dividir_historico(
-        historico_completo, current_rows, config.FRACAO_MINIMA_COLETA
+        historico_completo, current_rows, config.FRACAO_MINIMA_COLETA, truncadas
     )
     if incompletas:
         print(

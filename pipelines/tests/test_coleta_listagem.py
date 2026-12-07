@@ -253,15 +253,40 @@ def test_inativo_que_reaparece_conta_como_novo():
 def test_cidade_incompleta_nao_gera_removidos():
     from radar_pipeline.runner import dividir_historico
 
-    historico = [_linha(id_imovel=str(i), cidade="Boituva", ativo="True") for i in range(20)]
-    historico += [_linha(id_imovel=f"s{i}", cidade="Sorocaba", ativo="True") for i in range(20)]
+    historico = [_linha(id_imovel=str(i), cidade="Boituva", ativo="True", data_ultima_captura="2026-12-03") for i in range(20)]
+    historico += [_linha(id_imovel=f"s{i}", cidade="Sorocaba", ativo="True", data_ultima_captura="2026-12-03") for i in range(20)]
     atuais = [_linha(id_imovel=str(i), cidade="Boituva") for i in range(5)]       # 5/20: incompleta
     atuais += [_linha(id_imovel=f"s{i}", cidade="Sorocaba") for i in range(15)]  # 15/20: completa
 
-    comparar, preservar, incompletas = dividir_historico(historico, atuais, 0.6)
+    comparar, preservar, incompletas = dividir_historico(historico, atuais, 0.6, hoje="2026-12-04")
     assert set(incompletas) == {"Boituva"}
     _, _, removidos, _ = compare_snapshots(comparar, atuais, "2026-12-04 03:00:00")
     # Boituva: nenhum removido; Sorocaba: os 5 que sumiram
     assert sorted(r["id_imovel"] for r in removidos) == [f"s{i}" for i in range(15, 20)]
     # os 15 de Boituva não vistos ficam preservados como estavam
     assert sum(1 for r in preservar if r["cidade"] == "Boituva") == 15
+
+
+
+def test_cidade_truncada_nao_gera_removidos():
+    from radar_pipeline.runner import dividir_historico
+
+    historico = [_linha(id_imovel=f"s{i}", cidade="Sorocaba", ativo="True", data_ultima_captura="2026-12-06") for i in range(30)]
+    atuais = [_linha(id_imovel=f"s{i}", cidade="Sorocaba") for i in range(25)]  # 25/30: passaria no corte de 60%
+    comparar, _, incompletas = dividir_historico(historico, atuais, 0.6, truncadas={"Sorocaba"}, hoje="2026-12-07")
+    assert "Sorocaba" in incompletas
+    _, _, removidos, _ = compare_snapshots(comparar, atuais, "2026-12-07 03:00:00")
+    assert removidos == []
+
+
+def test_dados_velhos_nao_servem_de_regua():
+    """Terrenos de junho nunca mais vistos não podem travar a cidade como 'incompleta'."""
+    from radar_pipeline.runner import dividir_historico
+
+    velhos = [_linha(id_imovel=f"v{i}", cidade="Porto Feliz", ativo="True", data_ultima_captura="2026-06-18") for i in range(190)]
+    recentes = [_linha(id_imovel=f"r{i}", cidade="Porto Feliz", ativo="True", data_ultima_captura="2026-12-06") for i in range(65)]
+    atuais = [_linha(id_imovel=f"r{i}", cidade="Porto Feliz") for i in range(65)]
+    comparar, _, incompletas = dividir_historico(velhos + recentes, atuais, 0.6, hoje="2026-12-07")
+    assert incompletas == {}
+    _, _, removidos, _ = compare_snapshots(comparar, atuais, "2026-12-07 03:00:00")
+    assert len(removidos) == 190   # os velhos finalmente saem
