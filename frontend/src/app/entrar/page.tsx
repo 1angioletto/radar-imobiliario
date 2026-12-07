@@ -8,12 +8,16 @@ import {
 } from "firebase/auth";
 import { ArrowRight, Check, Flame, KeyRound, Loader2, MapPinned, PiggyBank } from "lucide-react";
 import Image from "next/image";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import SeletorSegmento from "@/components/conta/SeletorSegmento";
 import RedeImoveis from "@/components/entrar/RedeImoveis";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useSessao } from "@/lib/auth";
 import { auth } from "@/lib/firebase";
+import { ehSegmento, inicioPorModulos, type Segmento } from "@/lib/segmentos";
 
 type Modo = "entrar" | "criar" | "recuperar";
 
@@ -37,9 +41,14 @@ const BENEFICIOS = [
 function Formulario() {
   const router = useRouter();
   const params = useSearchParams();
-  const voltar = params.get("voltar") || "/venda";
+  const voltar = params.get("voltar");
+  // links de campanha: /entrar?perfil=pessoa abre direto no cadastro com o perfil marcado
+  const perfil = params.get("perfil");
   const { usuario } = useSessao();
-  const [modo, setModo] = useState<Modo>("entrar");
+  const qc = useQueryClient();
+  const [modo, setModo] = useState<Modo>(ehSegmento(perfil) ? "criar" : "entrar");
+  const [segmento, setSegmento] = useState<Segmento | null>(ehSegmento(perfil) ? perfil : null);
+  const criando = useRef(false); // segura o redirecionamento até gravar o perfil
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [confirmar, setConfirmar] = useState("");
@@ -47,10 +56,21 @@ function Formulario() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
+  // destino: a página pedida ou o 1º módulo do plano (público final começa no Aluguel)
+  const seguir = useCallback(async () => {
+    if (voltar?.startsWith("/") && !voltar.startsWith("//")) return router.replace(voltar);
+    try {
+      const conta = await qc.fetchQuery({ queryKey: ["conta", auth.currentUser?.uid], queryFn: api.conta });
+      router.replace(inicioPorModulos(conta.modulos));
+    } catch {
+      router.replace("/venda");
+    }
+  }, [voltar, router, qc]);
+
   // já logado (ou acabou de entrar): segue para onde ia
   useEffect(() => {
-    if (usuario) router.replace(voltar.startsWith("/") ? voltar : "/venda");
-  }, [usuario, voltar, router]);
+    if (usuario && !criando.current) seguir();
+  }, [usuario, seguir]);
 
   const trocar = (m: Modo) => {
     setModo(m);
@@ -66,16 +86,27 @@ function Formulario() {
     if (modo !== "recuperar" && senha.length < (modo === "criar" ? 8 : 1))
       return setErro(modo === "criar" ? "Use uma senha com pelo menos 8 caracteres." : "Informe sua senha.");
     if (modo === "criar" && senha !== confirmar) return setErro("As senhas não conferem.");
+    if (modo === "criar" && !segmento) return setErro("Conte pra gente quem você é.");
 
     setEnviando(true);
     try {
       if (modo === "entrar") await signInWithEmailAndPassword(auth, email.trim(), senha);
-      else if (modo === "criar") await createUserWithEmailAndPassword(auth, email.trim(), senha);
-      else {
+      else if (modo === "criar" && segmento) {
+        criando.current = true;
+        const { user } = await createUserWithEmailAndPassword(auth, email.trim(), senha);
+        try {
+          qc.setQueryData(["conta", user.uid], await api.definirSegmento(segmento));
+        } catch {
+          // sem problema: o app pergunta o perfil de novo no 1º acesso
+        }
+        criando.current = false;
+        await seguir();
+      } else {
         await sendPasswordResetEmail(auth, email.trim());
         setAviso("Se existir uma conta com esse e-mail, você vai receber um link para criar uma nova senha.");
       }
     } catch (err) {
+      criando.current = false;
       const codigo = err instanceof FirebaseError ? err.code : "";
       setErro(ERROS[codigo] ?? "Não foi possível continuar. Tente de novo.");
     } finally {
@@ -95,7 +126,7 @@ function Formulario() {
       <h1 className="text-2xl font-semibold tracking-tight">{titulo}</h1>
       <p className="mt-1 text-sm text-muted">
         {modo === "criar"
-          ? "7 dias grátis no módulo Venda, sem cartão."
+          ? "7 dias grátis, sem cartão."
           : modo === "recuperar"
             ? "Enviamos um link para você criar uma nova senha."
             : "Acesse as oportunidades da sua região."}
@@ -117,11 +148,19 @@ function Formulario() {
       )}
 
       <form onSubmit={enviar} className="mt-6 space-y-4" noValidate>
+        {modo === "criar" && (
+          <div>
+            <span className="text-sm font-medium">Quem é você?</span>
+            <div className="mt-1.5">
+              <SeletorSegmento valor={segmento} onChange={setSegmento} />
+            </div>
+          </div>
+        )}
         <label className="block">
           <span className="text-sm font-medium">E-mail</span>
           <input
             type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)}
-            placeholder="voce@imobiliaria.com.br"
+            placeholder="voce@email.com"
             className="mt-1.5 h-11 w-full rounded-xl border bg-surface px-3.5 text-sm outline-none placeholder:text-muted focus:border-brand/60"
           />
         </label>

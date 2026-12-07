@@ -74,7 +74,7 @@ def test_admin_exige_papel(cliente, monkeypatch):
 
     from app.services import contas
     monkeypatch.setattr(auth, "carregar_conta", lambda uid, email: _conta(papel="admin", uid="adm"))
-    monkeypatch.setattr(contas, "listar_usuarios", lambda busca="": [{"uid": "u9", "email": "c@d.com"}])
+    monkeypatch.setattr(contas, "listar_usuarios", lambda busca="", segmento="": [{"uid": "u9", "email": "c@d.com"}])
     assert cliente.get("/api/admin/usuarios", headers=h).json() == [{"uid": "u9", "email": "c@d.com"}]
     # admin não pode tirar o próprio acesso
     r = cliente.patch("/api/admin/usuarios/adm", json={"papel": "cliente"}, headers=h)
@@ -102,3 +102,77 @@ def test_situacao_da_conta():
     assert contas.situacao({"plano": "Teste grátis", "validade": (hoje + timedelta(days=3)).isoformat()}) == "teste"
     assert contas.situacao({"plano": "Venda", "plano_id": "venda", "validade": (hoje + timedelta(days=3)).isoformat()}) == "vencendo"
     assert contas.situacao({"plano": "Admin", "validade": None}) == "ativo"
+
+
+# ─── Segmento (perfil escolhido no cadastro) ─────────────────────────────────
+class _Snap:
+    def __init__(self, dados):
+        self._d = dados
+
+    @property
+    def exists(self):
+        return self._d is not None
+
+    def to_dict(self):
+        return dict(self._d)
+
+
+class _Ref:
+    def __init__(self, banco, uid):
+        self.banco, self.uid = banco, uid
+
+    def get(self):
+        return _Snap(self.banco.get(self.uid))
+
+    def set(self, dados, merge=False):
+        self.banco[self.uid] = {**(self.banco.get(self.uid) or {}), **dados} if merge else dict(dados)
+
+
+class _Db:
+    def __init__(self, contas):
+        self.contas = contas
+
+    def collection(self, _nome):
+        return self
+
+    def document(self, uid):
+        return _Ref(self.contas, uid)
+
+
+@pytest.mark.parametrize("segmento, esperado", [("pessoa", ["aluguel"]), ("imobiliaria", ["venda", "aluguel"])])
+def test_segmento_libera_modulos_do_teste(monkeypatch, segmento, esperado):
+    banco = {"u1": {"email": "a@b.com", "plano": "Teste grátis", "modulos": []}}
+    monkeypatch.setattr(auth, "_db", lambda: _Db(banco))
+    conta = auth.definir_segmento("u1", segmento)
+    assert conta.segmento == segmento and conta.modulos == esperado
+    assert banco["u1"]["modulos"] == esperado
+    # não dá para trocar depois (senão bastaria trocar para ganhar módulos)
+    with pytest.raises(HTTPException) as e:
+        auth.definir_segmento("u1", "investidor")
+    assert e.value.status_code == 409
+
+
+def test_segmento_nao_mexe_em_plano_pago_nem_aceita_invalido(monkeypatch):
+    banco = {"u1": {"plano": "Venda", "plano_id": "venda", "modulos": ["venda"]}}
+    monkeypatch.setattr(auth, "_db", lambda: _Db(banco))
+    with pytest.raises(HTTPException) as e:
+        auth.definir_segmento("u1", "hacker")
+    assert e.value.status_code == 422
+    assert auth.definir_segmento("u1", "pessoa").modulos == ["venda"]
+
+
+def test_conta_nova_nasce_sem_modulos_ate_escolher_segmento(monkeypatch):
+    banco: dict = {}
+    monkeypatch.setattr(auth, "_db", lambda: _Db(banco))
+    conta = auth.carregar_conta("u2", "novo@b.com")
+    assert conta.modulos == [] and conta.segmento is None and conta.plano == "Teste grátis"
+
+
+def test_rota_de_segmento(cliente, monkeypatch):
+    monkeypatch.setattr(auth, "validar_token", lambda t: {"sub": "u1", "email": "a@b.com"})
+    monkeypatch.setattr(auth, "carregar_conta", lambda uid, email: _conta(modulos=[]))
+    from app.routers import conta as rota
+    monkeypatch.setattr(rota, "definir_segmento", lambda uid, seg: _conta(modulos=["aluguel"], segmento=seg))
+    r = cliente.post("/api/conta/segmento", json={"segmento": "pessoa"}, headers={"Authorization": "Bearer x"})
+    assert r.status_code == 200 and r.json()["segmento"] == "pessoa" and r.json()["modulos"] == ["aluguel"]
+    assert {s["id"] for s in cliente.get("/api/conta/segmentos").json()} == {"pessoa", "imobiliaria", "corretor", "investidor"}

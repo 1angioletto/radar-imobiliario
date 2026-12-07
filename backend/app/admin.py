@@ -9,6 +9,8 @@
     python -m app.admin papel voce@email.com admin
     python -m app.admin ver cliente@imobiliaria.com.br
     python -m app.admin listar
+    # público de campanha (pessoa, imobiliaria, corretor, investidor, sem) em CSV
+    python -m app.admin listar --segmento pessoa --csv > publico_final.csv
 
 Se o e-mail ainda não tem cadastro, grava um convite aplicado no 1º acesso.
 Usa as credenciais do gcloud (Application Default Credentials).
@@ -16,7 +18,10 @@ Usa as credenciais do gcloud (Application Default Credentials).
 import argparse
 from datetime import date, timedelta
 
-from .auth import _db
+import csv
+import sys
+
+from .auth import SEGMENTOS, _db
 from .services import contas
 
 
@@ -49,7 +54,9 @@ def main() -> None:
 
     pv = sub.add_parser("ver", help="Mostra a conta/convite de um e-mail")
     pv.add_argument("email")
-    sub.add_parser("listar", help="Lista as contas")
+    pli = sub.add_parser("listar", help="Lista as contas")
+    pli.add_argument("--segmento", default="", choices=["", "sem", *SEGMENTOS], help="filtra por segmento")
+    pli.add_argument("--csv", action="store_true", help="saída em CSV (para campanhas)")
     sub.add_parser("planos", help="Lista o catálogo de planos")
     args = parser.parse_args()
 
@@ -87,9 +94,17 @@ def main() -> None:
                 print(f"{p['id']:14} {p['nome']:14} {','.join(p['modulos']):14} cidades: {cid:<6} {p['dias']} dias  "
                       f"R$ {p['preco_centavos'] / 100:.2f}  {'' if p.get('ativo', True) else '(inativo)'}")
         else:
-            for u in contas.listar_usuarios():
-                print(f"{u['email'] or u['uid']:40} {u['papel']:8} {u['plano'] or '':16} {','.join(u['modulos']):14} "
-                      f"{u['situacao']:10} até {u['validade'] or '—'}")
+            usuarios = contas.listar_usuarios(segmento=args.segmento)
+            if args.csv:
+                campos = ["email", "segmento", "situacao", "plano", "modulos", "cidades", "criado_em", "ultimo_acesso"]
+                w = csv.DictWriter(sys.stdout, fieldnames=campos, extrasaction="ignore")
+                w.writeheader()
+                for u in usuarios:
+                    w.writerow({**u, "modulos": ",".join(u["modulos"]), "cidades": ",".join(u["cidades"])})
+                return
+            for u in usuarios:
+                print(f"{u['email'] or u['uid']:40} {u['segmento'] or '—':12} {u['papel']:8} {u['plano'] or '':16} "
+                      f"{','.join(u['modulos']):14} {u['situacao']:10} até {u['validade'] or '—'}")
     except ValueError as e:
         raise SystemExit(f"Erro: {e}") from e
 

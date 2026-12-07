@@ -1,13 +1,16 @@
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 
-from ..auth import Conta, conta_atual
+from ..auth import CONTA_LIVRE, SEGMENTOS, Conta, conta_atual, definir_segmento
 
 router = APIRouter(prefix="/api/conta", tags=["conta"])
 
 
-@router.get("")
-def minha_conta(conta: Conta = Depends(conta_atual)):
-    """Plano do usuário logado (o site usa para cadeados e menu)."""
+class EscolhaSegmento(BaseModel):
+    segmento: str
+
+
+def _resposta(conta: Conta) -> dict:
     return {
         "email": conta.email,
         "plano": conta.plano,
@@ -16,4 +19,25 @@ def minha_conta(conta: Conta = Depends(conta_atual)):
         "validade": conta.validade.isoformat() if conta.validade else None,
         "vencida": conta.vencida,
         "papel": conta.papel,
+        "segmento": conta.segmento,
     }
+
+
+@router.get("")
+def minha_conta(conta: Conta = Depends(conta_atual)):
+    """Plano do usuário logado (o site usa para cadeados e menu)."""
+    return _resposta(conta)
+
+
+@router.get("/segmentos")
+def segmentos():
+    """Opções de perfil do cadastro (id, rótulo e módulos do teste grátis)."""
+    return [{"id": k, "rotulo": v["rotulo"], "teste": v["teste"]} for k, v in SEGMENTOS.items()]
+
+
+@router.post("/segmento")
+def escolher_segmento(escolha: EscolhaSegmento, conta: Conta = Depends(conta_atual)):
+    """1ª escolha do perfil; no teste grátis libera os módulos correspondentes."""
+    if conta is CONTA_LIVRE:  # modo sem login (dev)
+        return _resposta(conta)
+    return _resposta(definir_segmento(conta.uid, escolha.segmento))

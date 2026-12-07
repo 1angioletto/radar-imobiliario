@@ -30,7 +30,16 @@ logger = logging.getLogger(__name__)
 _settings = get_settings()
 
 MODULOS = ("venda", "aluguel")
-PLANO_TESTE = {"plano": "Teste grátis", "modulos": ["venda"], "dias": 7}
+PLANO_TESTE = {"plano": "Teste grátis", "dias": 7}
+
+# Segmento escolhido no cadastro: define os módulos do teste grátis e separa
+# público final de profissionais nas campanhas. Só o admin muda depois.
+SEGMENTOS = {
+    "pessoa": {"rotulo": "Procuro imóvel para morar", "teste": ["aluguel"]},
+    "imobiliaria": {"rotulo": "Imobiliária", "teste": ["venda", "aluguel"]},
+    "corretor": {"rotulo": "Corretor(a)", "teste": ["venda", "aluguel"]},
+    "investidor": {"rotulo": "Investidor(a)", "teste": ["venda", "aluguel"]},
+}
 
 _URL_CERTS = (
     "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
@@ -43,18 +52,21 @@ class Conta(BaseModel):
     uid: str
     email: Optional[str] = None
     plano: str = PLANO_TESTE["plano"]
-    modulos: list[str] = Field(default_factory=lambda: list(PLANO_TESTE["modulos"]))
+    modulos: list[str] = Field(default_factory=list)  # teste grátis: liberados ao escolher o segmento
     cidades: list[str] = Field(default_factory=list)  # vazio = todas
     validade: Optional[date] = None  # None = sem vencimento
     ativo: bool = True
     papel: str = "cliente"  # "admin" acessa o painel /admin
+    segmento: Optional[str] = None  # None = ainda não escolheu (o site pergunta)
 
     @property
     def vencida(self) -> bool:
         return self.validade is not None and self.validade < date.today()
 
 
-CONTA_LIVRE = Conta(uid="dev", email=None, plano="Desenvolvimento", modulos=list(MODULOS), papel="admin")
+CONTA_LIVRE = Conta(
+    uid="dev", email=None, plano="Desenvolvimento", modulos=list(MODULOS), papel="admin", segmento="imobiliaria"
+)
 
 
 # ─── Token ───────────────────────────────────────────────────────────────────
@@ -116,7 +128,7 @@ def carregar_conta(uid: str, email: Optional[str]) -> Conta:
     else:
         dados = {
             "plano": PLANO_TESTE["plano"],
-            "modulos": PLANO_TESTE["modulos"],
+            "modulos": [],  # liberados em definir_segmento
             "cidades": [],
             "validade": (date.today() + timedelta(days=PLANO_TESTE["dias"])).isoformat(),
         }
@@ -125,6 +137,30 @@ def carregar_conta(uid: str, email: Optional[str]) -> Conta:
     ref.set(dados)
     logger.info("Conta criada (%s): %s", origem, email)
     return _para_conta(uid, dados)
+
+
+def definir_segmento(uid: str, segmento: str) -> Conta:
+    """1ª escolha do segmento. No teste grátis, libera os módulos do segmento.
+
+    Não troca um segmento já escolhido (senão bastaria trocar para ganhar módulos);
+    contas com plano pago ou convite mantêm os módulos do plano.
+    """
+    if segmento not in SEGMENTOS:
+        raise HTTPException(status_code=422, detail="Segmento inválido.")
+    ref = _db().collection("contas").document(uid)
+    snap = ref.get()
+    if not snap.exists:
+        raise HTTPException(status_code=404, detail="Conta não encontrada.")
+    dados = snap.to_dict()
+    if dados.get("segmento"):
+        raise HTTPException(status_code=409, detail="O perfil já foi escolhido. Fale com o suporte para mudar.")
+    novo = {"segmento": segmento, "segmento_em": datetime.now(timezone.utc).isoformat()}
+    if dados.get("plano") == PLANO_TESTE["plano"] and not dados.get("plano_id"):
+        atuais = dados.get("modulos") or []
+        novo["modulos"] = [m for m in MODULOS if m in atuais or m in SEGMENTOS[segmento]["teste"]]
+    ref.set(novo, merge=True)
+    logger.info("Segmento %s: %s", segmento, dados.get("email"))
+    return _para_conta(uid, {**dados, **novo})
 
 
 # ─── Dependências FastAPI ────────────────────────────────────────────────────

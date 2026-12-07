@@ -8,6 +8,7 @@ import { EstadoErro, Skeleton } from "@/components/ui/primitives";
 import { admin, type UsuarioAdmin } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { MODULOS } from "@/lib/modulos";
+import { SEGMENTOS, rotuloSegmento, type Segmento } from "@/lib/segmentos";
 import type { Modulo } from "@/types";
 import { BadgeSituacao, Campo, Chips, dataBr, inputCls, tempoRelativo } from "./ui";
 
@@ -27,6 +28,7 @@ function EditarUsuario({ u, fechar }: { u: UsuarioAdmin; fechar: () => void }) {
   const [semVenc, setSemVenc] = useState(!u.validade);
   const [ativo, setAtivo] = useState(u.ativo);
   const [papel, setPapel] = useState(u.papel);
+  const [segmento, setSegmento] = useState<Segmento | "">(u.segmento ?? "");
   const [erro, setErro] = useState<string | null>(null);
 
   const plano = planos?.find((p) => p.id === planoId);
@@ -36,10 +38,12 @@ function EditarUsuario({ u, fechar }: { u: UsuarioAdmin; fechar: () => void }) {
     mutationFn: async () => {
       if (modo === "catalogo") {
         await admin.aplicarPlano(u.uid, planoId, cidades, dias ? Number(dias) : undefined);
-        if (papel !== u.papel || ativo !== u.ativo) await admin.editarUsuario(u.uid, { papel, ativo });
+        const extra = segmento && segmento !== u.segmento ? { segmento } : {};
+        if (papel !== u.papel || ativo !== u.ativo || "segmento" in extra) await admin.editarUsuario(u.uid, { papel, ativo, ...extra });
       } else {
         await admin.editarUsuario(u.uid, {
           plano: nomePlano || "Personalizado", modulos, cidades, ativo, papel,
+          ...(segmento ? { segmento } : {}),
           ...(semVenc ? { sem_vencimento: true } : { validade }),
         });
       }
@@ -104,6 +108,13 @@ function EditarUsuario({ u, fechar }: { u: UsuarioAdmin; fechar: () => void }) {
       )}
 
       <div className="grid grid-cols-2 gap-4 border-t pt-5">
+        <Campo rotulo="Perfil" dica="Usado para separar o público das campanhas.">
+          <select value={segmento} onChange={(e) => setSegmento(e.target.value as Segmento)} className={inputCls}>
+            {!segmento && <option value="">Sem perfil</option>}
+            {SEGMENTOS.map((s) => <option key={s.id} value={s.id}>{s.rotulo}</option>)}
+          </select>
+        </Campo>
+        <div />
         <Campo rotulo="Acesso">
           <select value={ativo ? "1" : "0"} onChange={(e) => setAtivo(e.target.value === "1")} className={inputCls}>
             <option value="1">Ativo</option><option value="0">Desativado</option>
@@ -130,9 +141,19 @@ function EditarUsuario({ u, fechar }: { u: UsuarioAdmin; fechar: () => void }) {
 export default function Usuarios() {
   const [busca, setBusca] = useState("");
   const [termo, setTermo] = useState("");
+  const [segmento, setSegmento] = useState("");
   const [editando, setEditando] = useState<UsuarioAdmin | null>(null);
   useEffect(() => { const t = setTimeout(() => setTermo(busca), 300); return () => clearTimeout(t); }, [busca]);
-  const { data, error, isLoading, refetch } = useQuery({ queryKey: ["admin", "usuarios", termo], queryFn: () => admin.usuarios(termo) });
+  const { data, error, isLoading, refetch } = useQuery({
+    queryKey: ["admin", "usuarios", termo, segmento],
+    queryFn: () => admin.usuarios(termo, segmento),
+  });
+  const { data: resumo } = useQuery({ queryKey: ["admin", "resumo"], queryFn: admin.resumo });
+  const filtros = [
+    { id: "", rotulo: "Todos", n: resumo?.usuarios },
+    ...SEGMENTOS.map((s) => ({ id: s.id, rotulo: s.curto, n: resumo?.por_segmento?.[s.id] ?? 0 })),
+    { id: "sem", rotulo: "Sem perfil", n: resumo?.por_segmento?.sem ?? 0 },
+  ];
 
   return (
     <div className="space-y-4">
@@ -142,17 +163,27 @@ export default function Usuarios() {
           className="h-10 w-full rounded-xl border bg-surface pr-3 pl-10 text-sm outline-none placeholder:text-muted focus:border-brand/50" />
       </label>
 
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por perfil">
+        {filtros.map((f) => (
+          <button key={f.id} type="button" onClick={() => setSegmento(f.id)} aria-pressed={segmento === f.id}
+            className={cn("h-8 rounded-full border px-3 text-xs transition-colors",
+              segmento === f.id ? "border-brand-strong bg-brand-soft font-medium text-brand-strong dark:text-brand" : "bg-surface text-muted hover:text-text")}>
+            {f.rotulo}{f.n != null && <span className="ml-1.5 tabular opacity-70">{f.n}</span>}
+          </button>
+        ))}
+      </div>
+
       {error ? <EstadoErro mensagem={(error as Error).message} onRetry={() => refetch()} /> : (
         <div className="overflow-x-auto rounded-2xl border bg-surface shadow-card">
-          <table className="w-full min-w-[760px] text-sm">
+          <table className="w-full min-w-[860px] text-sm">
             <thead>
               <tr className="border-b bg-surface-2 text-left text-xs text-muted">
-                {["Usuário", "Plano", "Módulos", "Cidades", "Validade", "Último acesso", ""].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
+                {["Usuário", "Perfil", "Plano", "Módulos", "Cidades", "Validade", "Último acesso", ""].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
               </tr>
             </thead>
             <tbody>
               {isLoading && Array.from({ length: 4 }).map((_, i) => (
-                <tr key={i}><td colSpan={7} className="px-4 py-2"><Skeleton className="h-8" /></td></tr>
+                <tr key={i}><td colSpan={8} className="px-4 py-2"><Skeleton className="h-8" /></td></tr>
               ))}
               {data?.map((u) => (
                 <tr key={u.uid} onClick={() => setEditando(u)} className="cursor-pointer border-b last:border-0 hover:bg-surface-2">
@@ -160,6 +191,7 @@ export default function Usuarios() {
                     <p className="flex items-center gap-1.5 font-medium">{u.email}{u.papel === "admin" && <ShieldCheck size={14} className="text-brand-strong dark:text-brand" />}</p>
                     <p className="text-xs text-muted">desde {dataBr(u.criado_em)}</p>
                   </td>
+                  <td className="px-4 py-3 whitespace-nowrap">{u.segmento ? rotuloSegmento(u.segmento) : <span className="text-muted">—</span>}</td>
                   <td className="px-4 py-3"><p>{u.plano}</p><BadgeSituacao s={u.situacao} /></td>
                   <td className="px-4 py-3">{u.modulos.map(ROTULO_MOD).join(", ")}</td>
                   <td className="max-w-48 truncate px-4 py-3 text-muted">{u.cidades.length ? u.cidades.join(", ") : "Todas"}</td>
@@ -168,7 +200,7 @@ export default function Usuarios() {
                   <td className="px-4 py-3 text-right text-xs font-medium text-brand-strong dark:text-brand">Editar</td>
                 </tr>
               ))}
-              {data?.length === 0 && <tr><td colSpan={7} className="px-4 py-10 text-center text-muted">Nenhum usuário encontrado.</td></tr>}
+              {data?.length === 0 && <tr><td colSpan={8} className="px-4 py-10 text-center text-muted">Nenhum usuário encontrado.</td></tr>}
             </tbody>
           </table>
         </div>

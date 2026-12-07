@@ -3,6 +3,7 @@ import type {
 } from "@/types";
 
 import { auth } from "@/lib/firebase";
+import type { Segmento } from "@/lib/segmentos";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -14,6 +15,7 @@ export interface Conta {
   validade: string | null;
   vencida: boolean;
   papel: "cliente" | "admin";
+  segmento: Segmento | null;
 }
 
 export type Situacao = "teste" | "ativo" | "vencendo" | "vencido" | "desativado";
@@ -28,6 +30,7 @@ export interface UsuarioAdmin {
   validade: string | null;
   ativo: boolean;
   papel: "cliente" | "admin";
+  segmento: Segmento | null;
   criado_em: string | null;
   ultimo_acesso: string | null;
   situacao: Situacao;
@@ -57,6 +60,7 @@ export interface Convite {
 export interface ResumoAdmin {
   usuarios: number;
   por_situacao: Partial<Record<Situacao, number>>;
+  por_segmento: Partial<Record<Segmento | "sem", number>>;
   convites: number;
 }
 
@@ -103,7 +107,8 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 export const admin = {
   resumo: () => req<ResumoAdmin>("/api/admin/resumo"),
-  usuarios: (busca = "") => req<UsuarioAdmin[]>(`/api/admin/usuarios?busca=${encodeURIComponent(busca)}`),
+  usuarios: (busca = "", segmento = "") =>
+    req<UsuarioAdmin[]>(`/api/admin/usuarios?busca=${encodeURIComponent(busca)}&segmento=${encodeURIComponent(segmento)}`),
   editarUsuario: (uid: string, dados: Record<string, unknown>) =>
     req<UsuarioAdmin>(`/api/admin/usuarios/${uid}`, json("PATCH", dados)),
   aplicarPlano: (uid: string, plano_id: string, cidades: string[], dias?: number) =>
@@ -119,6 +124,7 @@ export const admin = {
 
 export const api = {
   conta: () => req<Conta>("/api/conta"),
+  definirSegmento: (segmento: Segmento) => req<Conta>("/api/conta/segmento", json("POST", { segmento })),
   imoveis: (filtros: Filtros, o: { page?: number; pageSize?: number; ordenar?: Ordenacao; busca?: string } = {}) =>
     req<PaginaImoveis>(
       `/api/imoveis?${qs(filtros, { page: o.page ?? 1, page_size: o.pageSize ?? 12, ordenar: o.ordenar ?? "score", busca: o.busca })}`,

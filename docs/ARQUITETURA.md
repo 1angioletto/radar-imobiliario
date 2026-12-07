@@ -165,7 +165,11 @@ sequenceDiagram
 
 - **Firestore**: `contas/{uid}` (plano, módulos, cidades, validade, ativo, papel),
   `convites/{email}` (plano pré-liberado), `planos/{id}` (catálogo).
-- **Novo usuário**: 7 dias grátis, módulo Venda.
+- **Novo usuário**: escolhe o perfil no cadastro (`contas/{uid}.segmento`) e ganha 7 dias grátis conforme ele:
+  `pessoa` (público final) → Aluguel; `imobiliaria`, `corretor`, `investidor` → Venda + Aluguel.
+  O perfil não pode ser trocado pelo usuário (só no `/admin`); contas sem perfil são perguntadas no 1º acesso.
+  Links de campanha: `/entrar?perfil=<segmento>`. Público por segmento: filtro no `/admin` ou
+  `python -m app.admin listar --segmento pessoa --csv`.
 - **Catálogo inicial**: Aluguel (1 cidade), Venda (1 cidade), Imobiliária
   (venda + aluguel, 3 cidades), Investidor (tudo, todas) — 30 dias, preço R$ 0
   até definir. Editável em `/admin` → Planos.

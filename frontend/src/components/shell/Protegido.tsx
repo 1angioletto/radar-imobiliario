@@ -3,11 +3,13 @@
 import { Loader2 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect } from "react";
-import { useSessao } from "@/lib/auth";
+import EscolhaSegmento from "@/components/conta/EscolhaSegmento";
+import { useConta, useSessao } from "@/lib/auth";
 
-/** Só renderiza o app com usuário logado; senão manda para /entrar (e volta depois). */
+/** Só renderiza o app com usuário logado (senão manda para /entrar e volta depois) e com perfil escolhido. */
 export default function Protegido({ children }: { children: React.ReactNode }) {
   const { usuario, carregando } = useSessao();
+  const { data: conta } = useConta();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -26,5 +28,7 @@ export default function Protegido({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
+  // perfil ainda não escolhido (conta antiga ou cadastro interrompido): pergunta antes de abrir o app
+  if (conta && !conta.segmento && conta.papel !== "admin") return <EscolhaSegmento />;
   return children;
 }

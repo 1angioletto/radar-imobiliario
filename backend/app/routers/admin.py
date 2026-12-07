@@ -22,6 +22,7 @@ class EdicaoConta(BaseModel):
     sem_vencimento: bool = False
     ativo: Optional[bool] = None
     papel: Optional[str] = None
+    segmento: Optional[str] = None
 
 
 class AplicarPlano(BaseModel):
@@ -55,8 +56,11 @@ def resumo():
 
 
 @router.get("/usuarios")
-def usuarios(busca: str = Query(default="", max_length=120)):
-    return contas.listar_usuarios(busca)
+def usuarios(
+    busca: str = Query(default="", max_length=120),
+    segmento: str = Query(default="", max_length=20, description="id do segmento, 'sem' ou vazio = todos"),
+):
+    return contas.listar_usuarios(busca, segmento)
 
 
 @router.patch("/usuarios/{uid}")

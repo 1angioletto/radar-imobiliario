@@ -14,7 +14,7 @@ from typing import Any, Optional
 import google.auth
 from google.auth.transport.requests import AuthorizedSession
 
-from ..auth import MODULOS, _db
+from ..auth import MODULOS, SEGMENTOS, _db
 from ..config import get_settings
 
 PAPEIS = ("cliente", "admin")
@@ -166,6 +166,10 @@ def _validar(dados: dict) -> dict:
         limpo["validade"] = date.fromisoformat(v).isoformat() if v else None
     if "ativo" in dados:
         limpo["ativo"] = bool(dados["ativo"])
+    if "segmento" in dados:
+        if dados["segmento"] not in SEGMENTOS:
+            raise ValueError(f"Segmento inválido: {dados['segmento']}")
+        limpo["segmento"] = dados["segmento"]
     if "papel" in dados:
         if dados["papel"] not in PAPEIS:
             raise ValueError(f"Papel inválido: {dados['papel']}")
@@ -221,7 +225,7 @@ def situacao(conta: dict) -> str:
     return "ativo"
 
 
-def listar_usuarios(busca: str = "") -> list[dict]:
+def listar_usuarios(busca: str = "", segmento: str = "") -> list[dict]:
     """Contas do Firestore cruzadas com os cadastros (último acesso)."""
     try:
         logins = cadastros()
@@ -241,11 +245,16 @@ def listar_usuarios(busca: str = "") -> list[dict]:
             "validade": _iso(d.get("validade")),
             "ativo": d.get("ativo", True),
             "papel": d.get("papel", "cliente"),
+            "segmento": d.get("segmento"),
             "criado_em": d.get("criado_em") or login.get("criado_em"),
             "ultimo_acesso": login.get("ultimo_acesso"),
         }
         u["situacao"] = situacao({**d, "validade": u["validade"]})
         usuarios.append(u)
+    if segmento == "sem":
+        usuarios = [u for u in usuarios if not u["segmento"]]
+    elif segmento:
+        usuarios = [u for u in usuarios if u["segmento"] == segmento]
     termo = busca.strip().lower()
     if termo:
         usuarios = [u for u in usuarios if termo in (u["email"] or "").lower() or termo in (u["plano"] or "").lower()]
@@ -255,10 +264,14 @@ def listar_usuarios(busca: str = "") -> list[dict]:
 def resumo() -> dict:
     usuarios = listar_usuarios()
     por_situacao: dict[str, int] = {}
+    por_segmento: dict[str, int] = {}
     for u in usuarios:
         por_situacao[u["situacao"]] = por_situacao.get(u["situacao"], 0) + 1
+        seg = u["segmento"] or "sem"
+        por_segmento[seg] = por_segmento.get(seg, 0) + 1
     return {
         "usuarios": len(usuarios),
         "por_situacao": por_situacao,
+        "por_segmento": por_segmento,
         "convites": len(listar_convites()),
     }
