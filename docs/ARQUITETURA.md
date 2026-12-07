@@ -60,14 +60,15 @@ flowchart LR
 |---|---|
 | `config.py` | Cidades (`CIDADES`), alvos (`TIPOS`, `TIPOS_ATIVOS`), limites (`RADAR_MAX_PAGINAS_LISTAGEM`=50, `RADAR_MAX_DETALHES`, `RADAR_FRACAO_MINIMA`=0,6) |
 | `portais/olx.py` | **Modo listagem**: lê os ~50 anúncios estruturados embutidos em cada página de resultados (payload RSC do Next.js). Página do anúncio lida pelo JSON `initial-data` (descrição, coordenadas, CEP) |
-| `portais/base.py` + `zapimoveis/vivareal/imovelweb/chavesnamao.py` | Modo antigo (abre anúncio por anúncio) — portais **experimentais, nunca validados** |
+| `portais/vivareal.py` | **Modo listagem** (desde 07/12/2026): 30 anúncios estruturados por página, todos com coordenadas. Busca com mais de 1.500 anúncios (limite de 50 páginas do portal) é **dividida por faixa de preço** (`precoMinimo`/`precoMaximo`); para no `totalCount`; 404 = cidade sem cobertura (Lagarto). Detalhe (JSON-LD) só para descrição e data de criação |
+| `portais/base.py` + `zapimoveis/imovelweb/chavesnamao.py` | Modo antigo (abre anúncio por anúncio) — portais **experimentais, nunca validados** |
 | `comum/dados_embutidos.py` | Extrai JSON de páginas Next.js |
 | `comum/validacao.py` | Faixas plausíveis por (tipo, finalidade); quarentena; saneamento de área |
 | `comum/snapshot.py` | Compara coletas: novos, atualizados (ignora `data_coleta`), removidos (só ativos) |
 | `runner.py` | Orquestra a coleta; aba nova por cidade; repete página vazia (3×); **cidade incompleta não gera removidos**: voltou com < 60% do estoque ativo recente (visto nos últimos 14 dias) ou bateu no teto de 50 páginas |
 | `enriquecer.py` | Backfill de descrição/coordenadas com checkpoint (`python -m radar_pipeline enriquecer`) |
 | `upload.py` | CSV → GCS → stage → `MERGE` em `raw_olx_historico`; desativa só os IDs do arquivo de removidos; `subir --historico` para carga retroativa; normaliza datas |
-| `estado.py` | Baixa/envia os `*_historico.csv` de `RADAR_ESTADO_GCS` (container efêmero) |
+| `estado.py` | Baixa/envia os `*_historico.csv` de `RADAR_ESTADO_GCS` (container efêmero); envia só os que a execução alterou (jobs em paralelo) |
 | `materializar.py` | Recria `tb_oportunidades_web` |
 | `cli.py` | `coletar`, `subir`, `enriquecer`, `materializar`, `full` (um alvo com falha não derruba os outros) |
 | `Dockerfile` | Imagem do Playwright 1.60 + Chromium headless "novo" (`channel=chromium`, `--disable-gpu`) |
@@ -179,7 +180,8 @@ sequenceDiagram
 - **Terminal** (equivalente): `cd backend && python -m app.admin plano|liberar|papel|ver|listar|planos`.
 - A checagem é **sempre no servidor**; o admin não consegue tirar o próprio acesso.
 - **Venda dos planos**: página de vendas na raiz do site (`/`) e checkout em `/planos`, com assinatura
-  mensal ou avulso pelo **Asaas** (Pix, boleto ou cartão). Detalhes e configuração: [PAGAMENTOS.md](PAGAMENTOS.md).
+  mensal ou avulso pelo **Asaas** (Pix, boleto ou cartão). Preço montado pelo cliente: módulo × cidades, desconto
+  no pacote Aluguel + Venda e usuários extras (equipe da imobiliária). Detalhes: [PAGAMENTOS.md](PAGAMENTOS.md).
 
 ---
 
@@ -190,7 +192,9 @@ sequenceDiagram
 | Cloud Run (serviço) | `radar-imobiliario` | site |
 | Cloud Run (serviço) | `radar-api` | API; `RADAR_VIEW_OPORTUNIDADES=tb_oportunidades_web`, CORS dos domínios do site |
 | Cloud Run (job) | `radar-coleta` | 2 vCPU, 8 GiB, até 5 h, sem retry; `RADAR_ESTADO_GCS`, `RADAR_TIPOS_ATIVOS`, `RADAR_MAX_DETALHES=300` |
-| Cloud Scheduler | `radar-coleta-diaria` | `0 3 * * *` America/Sao_Paulo |
+| Cloud Run (job) | `radar-coleta-vivareal` | mesma imagem, `RADAR_PORTAIS_ATIVOS=vivareal`; roda em paralelo à OLX |
+| Cloud Scheduler | `radar-coleta-diaria` | `0 3 * * *` America/Sao_Paulo (OLX) |
+| Cloud Scheduler | `radar-coleta-vivareal-diaria` | `0 3 * * *` America/Sao_Paulo (VivaReal) |
 | Cloud Storage | `real-estate-raw-dev` | `estado/` (históricos), `olx/` (cargas) |
 | BigQuery | `real_estate` (US) | sem expiração de tabelas |
 | Firestore | `(default)` nativo | contas, convites, planos |
@@ -258,7 +262,11 @@ marcando tudo como removido.
   nesses mercados. Solução futura: fatiar a busca por faixa de preço.
 - **Termômetro** pela idade do estoque até haver 6 dias de coleta (≈ 09/12/2026).
 - **Rentabilidade** usa a mediana da cidade quando o bairro tem < 5 aluguéis.
-- **Portais além da OLX** existem no código mas nunca foram validados.
+- **VivaReal** fica atrás do Cloudflare (proteção anti-robô): a coleta depende do
+  navegador não se identificar como automatizado e pode ser bloqueada a qualquer
+  momento; também não informa a data de publicação na listagem — o estoque da
+  1ª coleta fica com idade desconhecida (views usam a "estreia" de cada fonte).
+- **Zap, Imovelweb e Chaves na Mão** existem no código mas nunca foram validados.
 - **Service account Owner** para API e job (privilégio excessivo).
 - **Sem pagamento automático**: planos liberados manualmente pelo painel.
 - **Tela de bloqueio** sem link de contato (`NEXT_PUBLIC_CONTATO_URL` vazio).
@@ -275,5 +283,5 @@ marcando tudo como removido.
 4. **Pagamento automático** (`/planos` + Asaas/Mercado Pago/Stripe + webhook que aplica o plano).
 5. **Tendência de preço por bairro** (série histórica com a coleta diária; preenche `nivel_valorizacao`).
 6. **Organizações** (imobiliária com N usuários e gestor).
-7. **Operação**: alerta quando o job falhar; service account dedicada com permissões mínimas; corrigir Itu; validar Zap/VivaReal.
+7. **Operação**: alerta quando o job falhar; service account dedicada com permissões mínimas; corrigir Itu na OLX (o VivaReal já cobre Itu); validar Zap.
 8. Enviar a branch ao GitHub e abrir o PR para `main`.
