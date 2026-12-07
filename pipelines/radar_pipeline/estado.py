@@ -6,7 +6,9 @@ o termômetro de bairros. Num Cloud Run Job o disco some ao fim da execução,
 então o histórico vive em `RADAR_ESTADO_GCS` (ex.: gs://bucket/estado):
 
 - `baixar()` no início traz os históricos para `config.OUTPUT_DIR`;
-- `enviar()` depois de cada alvo devolve os históricos atualizados.
+- `enviar()` depois de cada alvo devolve só os históricos que ESTA execução
+  alterou — assim dois jobs em paralelo (ex.: OLX e VivaReal) não
+  sobrescrevem o histórico um do outro com a cópia baixada no início.
 
 Sem `RADAR_ESTADO_GCS` (execução local) as duas funções não fazem nada.
 """
@@ -14,6 +16,9 @@ import os
 from pathlib import Path
 
 from . import config
+
+# nome do arquivo → mtime logo após o download (para saber o que mudou)
+_baixados: dict[str, float] = {}
 
 
 def _destino() -> tuple[str, str] | None:
@@ -44,6 +49,7 @@ def baixar() -> int:
         nome = blob.name.rsplit("/", 1)[-1]
         if nome.endswith("_historico.csv"):
             blob.download_to_filename(str(saida / nome))
+            _baixados[nome] = (saida / nome).stat().st_mtime
             n += 1
     print(f"Estado: {n} históricos baixados de gs://{bucket_nome}/{prefixo}/")
     return n
@@ -57,7 +63,15 @@ def enviar() -> int:
     bucket = _bucket(bucket_nome)
     n = 0
     for arquivo in sorted(Path(config.OUTPUT_DIR).glob("*_historico.csv")):
+        if not alterado(arquivo):
+            continue
         bucket.blob(f"{prefixo}/{arquivo.name}").upload_from_filename(str(arquivo))
         n += 1
     print(f"Estado: {n} históricos enviados para gs://{bucket_nome}/{prefixo}/")
     return n
+
+
+def alterado(arquivo: Path) -> bool:
+    """True se o histórico foi criado ou reescrito depois do download."""
+    baixado = _baixados.get(arquivo.name)
+    return baixado is None or arquivo.stat().st_mtime > baixado

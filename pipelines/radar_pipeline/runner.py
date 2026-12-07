@@ -32,7 +32,7 @@ from .comum.validacao import validar
 from .portais import obter_portal
 
 # Campos que a listagem não traz e que herdamos do histórico quando já existem.
-CAMPOS_HERDADOS = ["descricao", "latitude", "longitude", "endereco_texto", "area_construida_m2"]
+CAMPOS_HERDADOS = ["descricao", "latitude", "longitude", "endereco_texto", "area_construida_m2", "data_publicacao"]
 
 _RECURSOS_BLOQUEADOS = {"image", "media", "font"}
 
@@ -60,81 +60,157 @@ def _html_quando_pronto(page, marcador: str, timeout_ms: int = 15000) -> str:
 
 
 # ─── Modo listagem ────────────────────────────────────────────────────────────
-def _coletar_por_listagem(
-    portal, page, cidade: dict, tipo: str, max_pages: int, truncadas: set | None = None
-) -> list[dict]:
-    linhas: list[dict] = []
-    ids: set[str] = set()
-    descartes: Counter = Counter()
+def _rotulo_faixa(faixa: tuple | None) -> str:
+    if not faixa:
+        return ""
+    lo, hi = faixa
+    return f"R$ {lo:,}–{'∞' if hi is None else f'{hi:,}'}".replace(",", ".")
+
+
+def _dividir_faixa(faixa: tuple) -> list[tuple] | None:
+    """Divide uma faixa de preço em duas (None = estreita demais para dividir)."""
+    lo, hi = faixa
+    if hi is None:
+        return [(lo, lo * 2), (lo * 2, None)] if lo > 0 else None
+    if hi - lo <= 200:
+        return None
+    meio = round((lo + hi) / 2 / 100) * 100
+    return [(lo, meio), (meio, hi)]
+
+
+def _paginar(
+    portal, page, cidade: dict, tipo: str, max_pages: int, faixa: tuple | None,
+    linhas: list[dict], ids: set[str], descartes: Counter, dividir_acima: int | None = None,
+) -> str:
+    """Pagina uma busca. Retorna 'fim', 'truncada', 'dividir' ou 'sem_pagina'."""
+    rotulo = f" {_rotulo_faixa(faixa)}" if faixa else ""
+    vistos_busca: set[str] = set()
     falhas_seguidas = 0
 
     for num in range(1, max_pages + 1):
-        url = portal.url_listagem(cidade, tipo, num)
+        url = (
+            portal.url_listagem(cidade, tipo, num, faixa) if faixa else portal.url_listagem(cidade, tipo, num)
+        )
         inicio = time.monotonic()
-        pagina, info, abriu = [], Counter(), False
+        pagina, info, abriu, status = [], Counter(), False, None
         # Página vazia costuma ser carregamento intermediário (o 1º acesso numa
         # máquina nova às vezes vem assim): tenta de novo antes de desistir.
         for tentativa in range(1, 4):
             try:
-                page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                resp = page.goto(url, wait_until="domcontentloaded", timeout=60000)
                 abriu = True
+                status = resp.status if resp else None
             except PlaywrightTimeoutError:
                 print(f"  p{num}: timeout ao abrir (tentativa {tentativa})")
                 continue
-            # sem aspas: no HTML o payload RSC vem escapado (\"listId\")
-            html = _html_quando_pronto(page, "listId")
+            if status == 404:
+                break
+            html = _html_quando_pronto(page, portal.marcador_listagem)
             pagina, info = portal.extrair_anuncios_listagem(html, cidade, tipo)
-            if info["brutos"] > 0:
+            if info["brutos"] > 0 or info.get("total") == 0:
                 break
             if tentativa < 3:
                 print(f"  p{num}: página sem anúncios, tentando de novo ({tentativa}/3)")
                 page.wait_for_timeout(4000 * tentativa)
+        if status == 404:
+            if num == 1:
+                print(f"  {cidade['nome']}{rotulo}: busca inexistente no {portal.nome} (404).")
+                return "sem_pagina"
+            return "fim"
         if not abriu:
             falhas_seguidas += 1
             if falhas_seguidas >= 2:
-                break
+                return "fim"
             continue
-        novos = [l for l in pagina if l["id_imovel"] not in ids]
-        for l in novos:
-            ids.add(l["id_imovel"])
+
+        total = info.get("total")
+        if num == 1 and dividir_acima and total and total > dividir_acima:
+            print(f"  {cidade['nome']}{rotulo}: {total} anúncios (limite {dividir_acima}) → dividindo por preço.")
+            return "dividir"
+
+        novos_busca = [l for l in pagina if l["id_imovel"] not in vistos_busca]
+        vistos_busca.update(l["id_imovel"] for l in novos_busca)
+        novos = [l for l in novos_busca if l["id_imovel"] not in ids]
+        ids.update(l["id_imovel"] for l in novos)
         linhas.extend(novos)
-        descartes.update({k: v for k, v in info.items() if k not in ("brutos", "aproveitados")})
+        descartes.update({k: v for k, v in info.items() if k not in ("brutos", "aproveitados", "total")})
 
         print(
-            f"  p{num}: {info['brutos']} anúncios na página · {len(novos)} novos de "
-            f"{cidade['nome']} · acumulado {len(linhas)} · {time.monotonic() - inicio:.1f}s"
+            f"  p{num}{rotulo}: {info['brutos']} anúncios na página · {len(novos)} novos de "
+            f"{cidade['nome']} · acumulado {len(linhas)}"
+            + (f" · total da busca {total}" if total is not None and num == 1 else "")
+            + f" · {time.monotonic() - inicio:.1f}s"
         )
 
+        if total == 0:
+            return "fim"
         if info["brutos"] == 0:
             portal.salvar_debug(page, f"debug_{portal.nome}_{cidade['slug']}_p{num}")
             falhas_seguidas += 1
             if falhas_seguidas >= 2:
                 print("  Duas páginas sem anúncios (fim ou bloqueio). Encerrando.")
-                break
+                return "fim"
             continue
 
         if num == 1 and not pagina and info["outra_cidade"] == info["brutos"]:
             print(
                 f"  ⚠️  A URL de {cidade['nome']} devolveu só anúncios de OUTRAS cidades "
-                "(a OLX caiu na página da região). Confira `slug`/`olx_regiao` em config.py."
+                "(o portal caiu na página da região). Confira `slug`/`olx_regiao` em config.py."
             )
             portal.salvar_debug(page, f"debug_{portal.nome}_{cidade['slug']}_regiao")
-            break
+            return "fim"
 
-        if not novos:
-            # Página só com anúncios repetidos/de vizinhas: acabou a cidade.
-            break
+        if not novos_busca:
+            # Página só com anúncios repetidos/de vizinhas: acabou a busca.
+            return "fim"
+        if total is not None and num * portal.por_pagina >= total:
+            return "fim"
 
         falhas_seguidas = 0
         time.sleep(config.PAUSA_ENTRE_PAGINAS_S * random.uniform(0.7, 1.4))
-    else:
-        # Chegou ao teto de páginas ainda trazendo anúncios novos: a cidade tem
-        # mais do que conseguimos ver. Os anúncios na "borda" mudam todo dia, então
-        # quem não apareceu NÃO saiu do mercado — a cidade não gera removidos.
-        print(f"  ⚠️  {cidade['nome']}: teto de {max_pages} páginas atingido (lista truncada).")
-        if truncadas is not None:
-            truncadas.add(cidade["nome"])
 
+    # Chegou ao teto de páginas ainda trazendo anúncios novos: a busca tem mais
+    # do que conseguimos ver.
+    print(f"  ⚠️  {cidade['nome']}{rotulo}: teto de {max_pages} páginas atingido (lista truncada).")
+    return "truncada"
+
+
+def _coletar_por_listagem(
+    portal, page, cidade: dict, tipo: str, max_pages: int, truncadas: set | None = None
+) -> list[dict]:
+    """Coleta a cidade pela listagem; divide por faixa de preço quando o portal
+    limita a quantidade de páginas por busca (VivaReal: 50 × 30 anúncios).
+
+    Cidade truncada (alguma busca bateu no teto) não gera removidos: os anúncios
+    na "borda" mudam todo dia, então quem não apareceu NÃO saiu do mercado.
+    """
+    linhas: list[dict] = []
+    ids: set[str] = set()
+    descartes: Counter = Counter()
+    max_pages = min(max_pages, portal.max_paginas or max_pages)
+    limite = max_pages * portal.por_pagina if portal.suporta_faixa_preco else None
+
+    pendentes: list[tuple | None] = [None]
+    truncada = False
+    while pendentes:
+        faixa = pendentes.pop(0)
+        divisivel = faixa is None or _dividir_faixa(faixa) is not None
+        r = _paginar(
+            portal, page, cidade, tipo, max_pages, faixa, linhas, ids, descartes,
+            dividir_acima=limite if divisivel else None,
+        )
+        if r == "dividir":
+            if faixa is None:
+                cortes = portal.faixas_iniciais(tipo)
+                novas = list(zip(cortes[:-1], cortes[1:]))
+            else:
+                novas = _dividir_faixa(faixa)
+            pendentes = novas + pendentes
+        elif r == "truncada":
+            truncada = True
+
+    if truncada and truncadas is not None:
+        truncadas.add(cidade["nome"])
     if descartes:
         print(f"  Descartados na listagem: {dict(descartes)}")
     return linhas
@@ -191,6 +267,8 @@ def _enriquecer_novos(portal, page, linhas: list[dict], conhecidos: set[str], ci
         if detalhe.get("latitude") not in (None, "") and detalhe.get("longitude") not in (None, ""):
             linha["latitude"], linha["longitude"] = detalhe["latitude"], detalhe["longitude"]
             coord_ok += 1
+        if detalhe.get("data_publicacao") and not linha.get("data_publicacao"):
+            linha["data_publicacao"] = detalhe["data_publicacao"]
         if "CEP" in str(detalhe.get("endereco_texto") or ""):
             linha["endereco_texto"] = detalhe["endereco_texto"]
         time.sleep(config.PAUSA_ENTRE_ANUNCIOS_S * random.uniform(0.5, 1.0))

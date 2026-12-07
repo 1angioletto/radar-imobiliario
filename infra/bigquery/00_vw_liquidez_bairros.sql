@@ -23,7 +23,7 @@
 --
 -- ── Índice de aquecimento (0–100) e método ───────────────────────────────────
 -- 'giro'  (precisa de ≥ 6 coletas nos últimos 90 dias, ≥ 5 saídas e a cidade
---         não bater no teto de ~2.500 anúncios da coleta):
+--         não bater no teto de ~2.500 anúncios da coleta OLX):
 --         60% meses de estoque (≤ 2 → 100, ≥ 12 → 0)
 --         40% tempo até sair   (≤ 30 dias → 100, ≥ 180 → 0)
 -- 'idade do estoque' (fallback, funciona com 1 coleta):
@@ -33,7 +33,16 @@
 -- ─────────────────────────────────────────────────────────────────────────────
 
 CREATE OR REPLACE VIEW `radar-imobiliario.real_estate.vw_liquidez_bairros` AS
-WITH base AS (
+-- 1ª coleta de cada portal: anúncio sem data de publicação que já estava no ar
+-- nesse dia tem idade DESCONHECIDA (o VivaReal não informa a data na listagem;
+-- sem isso todo o estoque inicial pareceria publicado no dia da estreia).
+WITH estreias AS (
+  SELECT fonte, MIN(data_primeira_captura) AS estreia_fonte
+  FROM `radar-imobiliario.real_estate.raw_olx_historico`
+  GROUP BY fonte
+),
+
+base AS (
   SELECT
     id_imovel,
     IF(LOWER(TRIM(finalidade)) = 'aluguel', 'aluguel', 'venda') AS finalidade,
@@ -42,7 +51,9 @@ WITH base AS (
     IF(REGEXP_CONTAINS(LOWER(bairro), r'(à|a) venda|para venda|dormit|quartos?\b|^casa |^terreno'),
        NULL, NULLIF(TRIM(bairro), '')) AS bairro,
     IFNULL(ativo, TRUE) AS ativo,
-    COALESCE(data_publicacao, data_primeira_captura, data_coleta) AS data_entrada,
+    IF(data_publicacao IS NULL AND data_primeira_captura <= estreia_fonte, NULL,
+       COALESCE(data_publicacao, data_primeira_captura, data_coleta)) AS data_entrada,
+    fonte,
     data_publicacao,
     data_primeira_captura,
     data_ultima_captura,
@@ -56,6 +67,7 @@ WITH base AS (
       IFNULL(CAST(vagas_garagem AS STRING), '')
     ) AS chave
   FROM `radar-imobiliario.real_estate.raw_olx_historico`
+  LEFT JOIN estreias USING (fonte)
   WHERE preco_anunciado > 0 AND cidade IS NOT NULL
   QUALIFY ROW_NUMBER() OVER (PARTITION BY id_imovel ORDER BY data_ultima_captura DESC) = 1
 ),
@@ -91,6 +103,14 @@ coletas_recentes AS (
   JOIN mercado m USING (finalidade, cidade, tipo_imovel)
   WHERE d.data >= DATE_SUB(m.data_ref, INTERVAL 90 DAY) AND d.data <= m.data_ref
   GROUP BY d.finalidade, d.cidade, d.tipo_imovel
+),
+
+-- Teto da coleta OLX (50 páginas × 50 ≈ 2.500 anúncios por busca). O VivaReal
+-- é dividido por faixa de preço e não tem esse teto.
+estoque_olx AS (
+  SELECT finalidade, cidade, tipo_imovel, COUNTIF(ativo) AS estoque_olx
+  FROM base WHERE fonte = 'olx_playwright'
+  GROUP BY finalidade, cidade, tipo_imovel
 ),
 
 chaves_ativas AS (
@@ -148,13 +168,14 @@ com_cidade AS (
     IFNULL(r.coletas_90d, 0) AS coletas_90d,
     m.data_ref,
     IF(a.saidas_90d > 0, ROUND(a.estoque_ativo / (a.saidas_90d / 3), 1), NULL) AS meses_de_estoque,
-    -- mercado que bate no teto da coleta (50 páginas × 50 ≈ 2.500 anúncios):
-    -- a "borda" da lista muda todo dia e as saídas não são confiáveis
-    IFNULL(c.estoque_ativo, 0) >= 2400 AS cidade_truncada,
-    IFNULL(r.coletas_90d, 0) >= 6 AND a.saidas_90d >= 5 AND IFNULL(c.estoque_ativo, 0) < 2400 AS usa_giro
+    -- mercado que bate no teto da coleta OLX: a "borda" da lista muda todo
+    -- dia e as saídas não são confiáveis
+    IFNULL(o.estoque_olx, 0) >= 2400 AS cidade_truncada,
+    IFNULL(r.coletas_90d, 0) >= 6 AND a.saidas_90d >= 5 AND IFNULL(o.estoque_olx, 0) < 2400 AS usa_giro
   FROM agregado a
   JOIN mercado m USING (finalidade, cidade, tipo_imovel)
   LEFT JOIN coletas_recentes r USING (finalidade, cidade, tipo_imovel)
+  LEFT JOIN estoque_olx o USING (finalidade, cidade, tipo_imovel)
   LEFT JOIN agregado c
     ON c.nivel = 'cidade' AND c.finalidade = a.finalidade
    AND c.cidade = a.cidade AND c.tipo_imovel = a.tipo_imovel

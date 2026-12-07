@@ -23,6 +23,15 @@ class PortalBase:
     # True = o portal implementa extrair_anuncios_listagem(html, cidade, tipo)
     # e a coleta não precisa abrir cada anúncio.
     coleta_por_listagem: bool = False
+    # Texto que indica que o HTML da listagem já trouxe os anúncios
+    # (sem aspas: no payload RSC as aspas vêm escapadas).
+    marcador_listagem: str = "listId"
+    # Limite de páginas que o portal mostra por busca (None = config).
+    max_paginas: int | None = None
+    # True = url_listagem aceita `faixa=(min, max)` e a listagem informa
+    # info["total"]; buscas acima do limite são divididas por preço.
+    suporta_faixa_preco: bool = False
+    por_pagina: int = 50
     espera_detalhe_ms: int = 6000
 
     # ─── Interface obrigatória ────────────────────────────────────────────────

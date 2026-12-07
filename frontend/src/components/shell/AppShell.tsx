@@ -122,7 +122,7 @@ function Nav() {
           })}
         </nav>
         <p className="mt-auto px-3 text-[11px] leading-relaxed text-muted">
-          Dados da OLX coletados diariamente. Score compara o preço/m² com a mediana da região.
+          Dados da OLX e do VivaReal coletados diariamente. Score compara o preço/m² com a mediana da região.
         </p>
       </aside>
 

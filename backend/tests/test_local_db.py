@@ -158,3 +158,36 @@ def test_termometro_de_bairros(db, monkeypatch):
     bq.limpar_cache()
     rows = bq.liquidez_bairros(Filtros(cidades=["Boituva"]))
     assert {r["nivel"] for r in rows} == {"bairro", "cidade"}
+
+
+def test_estoque_da_estreia_de_um_portal_tem_idade_desconhecida(tmp_path, monkeypatch):
+    """VivaReal não informa a data de publicação na listagem: o que já estava no
+    ar na 1ª coleta não pode parecer publicado nesse dia (bairro "Quente" falso)."""
+    def vr(i, primeira):
+        return {**_linha(1000 + i, 500_000), "id_imovel": f"vivareal-{i}", "fonte": "vivareal_playwright",
+                "data_publicacao": "", "data_primeira_captura": primeira}
+
+    linhas = [{**_linha(i, 500_000), "fonte": "olx_playwright"} for i in range(1, 6)]
+    linhas += [vr(1, "2026-11-20"), vr(2, "2026-11-20"), vr(3, "2026-11-25")]  # estreia 20/11
+    arq = tmp_path / "imoveis_mix_historico.csv"
+    with open(arq, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=CAMPOS + ["fonte"])
+        w.writeheader()
+        w.writerows(linhas)
+
+    from app.config import get_settings
+    from app.services import local_db
+
+    monkeypatch.setattr(get_settings(), "dados_locais_glob", str(arq))
+    monkeypatch.setattr(local_db, "_con", None)
+    monkeypatch.setattr(local_db, "_assinatura", None)
+    db = local_db._conexao()
+    r = dict(db.execute(
+        "SELECT id_imovel, dias_anunciado FROM tb_oportunidades_web WHERE id_imovel LIKE 'vivareal-%'"
+    ).fetchall())
+    assert r["vivareal-1"] is None and r["vivareal-2"] is None  # no ar na estreia
+    assert r["vivareal-3"] is not None                          # entrou depois: data conhecida
+    scores = db.execute("SELECT COUNT(*) FROM tb_oportunidades_web WHERE score_final_radar IS NULL").fetchone()[0]
+    assert scores == 0
+    olx = db.execute("SELECT MIN(dias_anunciado) FROM tb_oportunidades_web WHERE id_imovel NOT LIKE 'v%'").fetchone()[0]
+    assert olx is not None

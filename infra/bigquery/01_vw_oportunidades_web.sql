@@ -23,7 +23,7 @@
 -- Score (0–100):
 --   preço        até 45  desconto vs. mediana, saturando em 40%
 --   queda        até 15  queda de preço anunciada, saturando em 20%
---   tempo        até  5  dias anunciado, saturando em 180
+--   tempo        até  5  dias anunciado, saturando em 180 (desconhecido: 2)
 --   liquidez     até 10  termômetro do bairro (vw_liquidez_bairros):
 --                        Quente 10 · Morno 6 · Frio 2 · sem amostra 4
 --   dados        até 15  comparação por bairro (8) + ≥5 fotos (4) + quartos (3)
@@ -38,7 +38,15 @@
 -- ─────────────────────────────────────────────────────────────────────────────
 
 CREATE OR REPLACE VIEW `radar-imobiliario.real_estate.vw_oportunidades_web` AS
-WITH base AS (
+-- 1ª coleta de cada portal (ver vw_liquidez_bairros): sem data de publicação,
+-- anúncio já no ar na estreia tem tempo de anúncio desconhecido.
+WITH estreias AS (
+  SELECT fonte, MIN(data_primeira_captura) AS estreia_fonte
+  FROM `radar-imobiliario.real_estate.raw_olx_historico`
+  GROUP BY fonte
+),
+
+base AS (
   SELECT
     id_imovel,
     titulo,
@@ -75,8 +83,10 @@ WITH base AS (
     data_primeira_captura,
     data_ultima_captura,
     preco_anunciado / area_total_m2 AS preco_m2,
-    COALESCE(data_publicacao, data_primeira_captura, data_coleta) AS data_referencia
+    IF(data_publicacao IS NULL AND data_primeira_captura <= estreia_fonte, NULL,
+       COALESCE(data_publicacao, data_primeira_captura, data_coleta)) AS data_referencia
   FROM `radar-imobiliario.real_estate.raw_olx_historico`
+  LEFT JOIN estreias USING (fonte)
   WHERE ativo = TRUE
     AND preco_anunciado > 0
     AND area_total_m2 > 0
@@ -206,7 +216,8 @@ pontuado AS (
     END AS sinal_negociacao,
     ROUND(LEAST(GREATEST(IFNULL(percentual_abaixo_mediana, 0), 0), 40) / 40 * 45, 1) AS score_preco,
     ROUND(LEAST(percentual_queda_preco, 20) / 20 * 15, 1) AS score_queda,
-    ROUND(LEAST(dias_anunciado, 180) / 180 * 5, 1) AS score_tempo,
+    -- tempo desconhecido (estoque da estreia do portal): nota neutra
+    IFNULL(ROUND(LEAST(dias_anunciado, 180) / 180 * 5, 1), 2) AS score_tempo,
     CASE liquidez_bairro WHEN 'Quente' THEN 10 WHEN 'Morno' THEN 6 WHEN 'Frio' THEN 2 ELSE 4 END AS score_liquidez,
     IF(criterio_comparacao = 'bairro', 8, 3)
       + IF(IFNULL(qtd_imagens, 0) >= 5, 4, 0)

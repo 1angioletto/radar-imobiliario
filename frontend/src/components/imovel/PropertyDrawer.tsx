@@ -177,7 +177,7 @@ function Conteudo({ d }: { d: ImovelDetalhe }) {
             href={d.url_anuncio} target="_blank" rel="noopener noreferrer"
             className="flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-strong text-sm font-medium text-white hover:bg-brand"
           >
-            Ver anúncio original <ExternalLink size={15} />
+            Ver anúncio {nomePortal(d.url_anuncio)} <ExternalLink size={15} />
           </a>
         )}
 
@@ -212,4 +212,10 @@ export default function PropertyDrawer() {
       {data && <Conteudo d={data} />}
     </Sheet>
   );
+}
+
+function nomePortal(url: string): string {
+  if (url.includes("vivareal.com.br")) return "no VivaReal";
+  if (url.includes("olx.com.br")) return "na OLX";
+  return "original";
 }
