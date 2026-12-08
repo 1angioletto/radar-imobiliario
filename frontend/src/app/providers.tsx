@@ -3,9 +3,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AuthProvider } from "@/lib/auth";
 import { ErroApi } from "@/lib/api";
+import { capturarOrigem } from "@/lib/origem";
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   const [client] = useState(
@@ -21,6 +22,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
         },
       }),
   );
+  useEffect(capturarOrigem, []); // utm_* do link de campanha, em qualquer página de entrada
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={client}>

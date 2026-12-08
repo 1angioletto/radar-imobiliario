@@ -4,6 +4,7 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import CabecalhoVendas from "@/components/vendas/CabecalhoVendas";
+import RodapeVendas from "@/components/vendas/RodapeVendas";
 import SimuladorPreco from "@/components/vendas/SimuladorPreco";
 
 export const metadata: Metadata = {
@@ -163,9 +164,7 @@ export default function PaginaVendas() {
         </div>
       </section>
 
-      <footer className="border-t px-5 py-8 text-center text-xs text-muted">
-        © {new Date().getFullYear()} Radar Imobiliário · Dados compilados de anúncios públicos, com link para o anúncio original.
-      </footer>
+      <RodapeVendas />
     </div>
   );
 }

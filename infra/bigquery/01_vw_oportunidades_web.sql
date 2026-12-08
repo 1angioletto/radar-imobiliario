@@ -41,9 +41,9 @@ CREATE OR REPLACE VIEW `radar-imobiliario.real_estate.vw_oportunidades_web` AS
 -- 1ª coleta de cada portal (ver vw_liquidez_bairros): sem data de publicação,
 -- anúncio já no ar na estreia tem tempo de anúncio desconhecido.
 WITH estreias AS (
-  SELECT fonte, MIN(data_primeira_captura) AS estreia_fonte
+  SELECT fonte, finalidade, cidade, tipo_imovel, MIN(data_primeira_captura) AS estreia_fonte
   FROM `radar-imobiliario.real_estate.raw_olx_historico`
-  GROUP BY fonte
+  GROUP BY fonte, finalidade, cidade, tipo_imovel
 ),
 
 base AS (
@@ -83,10 +83,10 @@ base AS (
     data_primeira_captura,
     data_ultima_captura,
     preco_anunciado / area_total_m2 AS preco_m2,
-    IF(data_publicacao IS NULL AND data_primeira_captura <= estreia_fonte, NULL,
+    IF(data_publicacao IS NULL AND data_primeira_captura <= DATE_ADD(estreia_fonte, INTERVAL 7 DAY), NULL,
        COALESCE(data_publicacao, data_primeira_captura, data_coleta)) AS data_referencia
   FROM `radar-imobiliario.real_estate.raw_olx_historico`
-  LEFT JOIN estreias USING (fonte)
+  LEFT JOIN estreias USING (fonte, finalidade, cidade, tipo_imovel)
   WHERE ativo = TRUE
     AND preco_anunciado > 0
     AND area_total_m2 > 0

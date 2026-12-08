@@ -32,6 +32,9 @@ class PortalBase:
     # info["total"]; buscas acima do limite são divididas por preço.
     suporta_faixa_preco: bool = False
     por_pagina: int = 50
+    # True = página vazia fora do fim conhecido é bloqueio (espera e, se
+    # persistir, descarta a cidade e para o portal na execução).
+    detecta_bloqueio: bool = False
     espera_detalhe_ms: int = 6000
 
     # ─── Interface obrigatória ────────────────────────────────────────────────

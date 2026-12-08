@@ -33,6 +33,8 @@ preço/mês = Σ (valor do módulo por cidade) × nº de cidades
 ```
 - Módulo com valor **R$ 0** não é vendido (aparece "Em breve"). O avulso cobra o mesmo valor por `dias_avulso`.
 - O preço é **sempre recalculado no servidor** no checkout; o site só mostra a simulação.
+- O checkout exige o aceite dos **Termos de uso e da Política de privacidade**; o pedido guarda
+  `termos_aceitos {versao, em}` (versão em `TERMOS_VERSAO`, no backend e em `frontend/src/lib/empresa.ts`).
 - Público final segue a mesma regra (normalmente Aluguel × 1 cidade, 1 usuário).
 
 **Equipe (imobiliárias)**

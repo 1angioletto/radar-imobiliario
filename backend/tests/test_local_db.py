@@ -168,7 +168,7 @@ def test_estoque_da_estreia_de_um_portal_tem_idade_desconhecida(tmp_path, monkey
                 "data_publicacao": "", "data_primeira_captura": primeira}
 
     linhas = [{**_linha(i, 500_000), "fonte": "olx_playwright"} for i in range(1, 6)]
-    linhas += [vr(1, "2026-11-20"), vr(2, "2026-11-20"), vr(3, "2026-11-25")]  # estreia 20/11
+    linhas += [vr(1, "2026-11-20"), vr(2, "2026-11-20"), vr(3, "2026-11-30")]  # estreia 20/11 (+7 dias de tolerância)
     arq = tmp_path / "imoveis_mix_historico.csv"
     with open(arq, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=CAMPOS + ["fonte"])

@@ -248,6 +248,7 @@ def listar_usuarios(busca: str = "", segmento: str = "") -> list[dict]:
             "ativo": d.get("ativo", True),
             "papel": d.get("papel", "cliente"),
             "segmento": d.get("segmento"),
+            "origem": d.get("origem"),
             "usuarios": d.get("usuarios", 1),
             "titular": d.get("titular"),
             "criado_em": d.get("criado_em") or login.get("criado_em"),

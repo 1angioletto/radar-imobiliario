@@ -196,7 +196,14 @@ export default function Usuarios() {
                       {!u.titular && u.usuarios > 1 && ` · ${u.usuarios} usuários`}
                     </p>
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap">{u.segmento ? rotuloSegmento(u.segmento) : <span className="text-muted">—</span>}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {u.segmento ? rotuloSegmento(u.segmento) : <span className="text-muted">—</span>}
+                    {u.origem?.utm_source && (
+                      <p className="max-w-40 truncate text-xs text-muted" title={[u.origem.utm_source, u.origem.utm_medium, u.origem.utm_campaign].filter(Boolean).join(" / ")}>
+                        via {u.origem.utm_source}{u.origem.utm_campaign && ` · ${u.origem.utm_campaign}`}
+                      </p>
+                    )}
+                  </td>
                   <td className="px-4 py-3"><p>{u.plano}</p><BadgeSituacao s={u.situacao} /></td>
                   <td className="px-4 py-3">{u.modulos.map(ROTULO_MOD).join(", ")}</td>
                   <td className="max-w-48 truncate px-4 py-3 text-muted">{u.cidades.length ? u.cidades.join(", ") : "Todas"}</td>

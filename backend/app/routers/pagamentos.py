@@ -21,6 +21,7 @@ class Checkout(BaseModel):
     forma: str = Field(description="mensal | avulso")
     nome: str = Field(max_length=100)
     cpf_cnpj: str = Field(max_length=20)
+    aceite_termos: bool = Field(default=False, description="aceitou os Termos de uso e a Política de privacidade")
 
 
 def _traduzir(e: Exception):
@@ -44,7 +45,8 @@ def cidades():
 @router.post("/api/pagamentos/checkout")
 def checkout(pedido: Checkout, conta: Conta = Depends(conta_atual)):
     try:
-        return pg.checkout(conta, pedido.modulos, pedido.cidades, pedido.usuarios, pedido.forma, pedido.nome, pedido.cpf_cnpj)
+        return pg.checkout(conta, pedido.modulos, pedido.cidades, pedido.usuarios, pedido.forma, pedido.nome, pedido.cpf_cnpj,
+                           aceite_termos=pedido.aceite_termos)
     except (pg.PagamentoIndisponivel, ValueError) as e:
         _traduzir(e)
 

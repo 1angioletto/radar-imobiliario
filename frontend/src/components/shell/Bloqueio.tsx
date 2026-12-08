@@ -3,11 +3,12 @@
 import { Lock, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import type { Conta } from "@/lib/api";
+import { CONTATO_URL } from "@/lib/empresa";
 import { MODULOS } from "@/lib/modulos";
 import type { Modulo } from "@/types";
 
-// Link de contato comercial (WhatsApp, mailto:, página de planos…)
-const CONTATO = process.env.NEXT_PUBLIC_CONTATO_URL;
+// Link de contato comercial (NEXT_PUBLIC_CONTATO_URL sobrescreve, ex.: WhatsApp)
+const CONTATO = process.env.NEXT_PUBLIC_CONTATO_URL || CONTATO_URL;
 
 /** Tela no lugar dos dados quando o módulo não está no plano ou o plano venceu. */
 export default function Bloqueio({ conta, modulo }: { conta: Conta; modulo: Modulo }) {

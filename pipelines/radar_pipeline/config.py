@@ -25,6 +25,10 @@ PAUSA_ENTRE_PAGINAS_S = float(os.getenv("RADAR_PAUSA_PAGINAS_S", "2"))
 # Na listagem cada página custa poucos segundos; vai até acabar a cidade
 # (a OLX mostra 50 por página e para sozinha quando não há mais resultados).
 MAX_PAGINAS_LISTAGEM = int(os.getenv("RADAR_MAX_PAGINAS_LISTAGEM", "50"))
+# Portal que bloqueia por excesso de acessos (VivaReal): espera e tenta de
+# novo antes de desistir da cidade.
+ESPERA_BLOQUEIO_S = float(os.getenv("RADAR_ESPERA_BLOQUEIO_S", "300"))
+ESPERAS_BLOQUEIO = int(os.getenv("RADAR_ESPERAS_BLOQUEIO", "2"))
 # Quantos anúncios NOVOS por execução abrir para buscar a descrição completa.
 # 0 = só listagem (mais rápido). Anúncios já conhecidos herdam do histórico.
 MAX_DETALHES_NOVOS = int(os.getenv("RADAR_MAX_DETALHES", "40"))
@@ -78,6 +82,27 @@ PORTAIS_ATIVOS = [
     for p in os.getenv("RADAR_PORTAIS_ATIVOS", "olx").split(",")
     if p.strip()
 ]
+
+
+# Cidades grandes coletadas em dias alternados (slugs separados por vírgula).
+# Usado no job do VivaReal: Sorocaba sozinha passa de mil páginas e o portal
+# bloqueia. Nos dias de folga o histórico fica preservado (nada é removido).
+CIDADES_ALTERNADAS = [
+    c.strip() for c in os.getenv("RADAR_CIDADES_ALTERNADAS", "").split(",") if c.strip()
+]
+
+
+def cidades_do_dia(cidades: list[dict], hoje, alternadas: list[str] | None = None) -> tuple[list[dict], list[dict]]:
+    """(cidades a coletar hoje, cidades de folga).
+
+    Cidade alternada entra só nos dias pares (dia juliano) e vai para o FIM da
+    lista: se o portal bloquear nela, as outras cidades já foram coletadas.
+    """
+    alternadas = CIDADES_ALTERNADAS if alternadas is None else alternadas
+    dia_dela = hoje.toordinal() % 2 == 0
+    fixas = [c for c in cidades if c["slug"] not in alternadas]
+    grandes = [c for c in cidades if c["slug"] in alternadas]
+    return (fixas + grandes, []) if dia_dela else (fixas, grandes)
 
 
 def cidades_por_slug(slugs: list[str] | None) -> list[dict]:

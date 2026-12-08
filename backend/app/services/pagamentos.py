@@ -14,7 +14,7 @@ O cliente monta o plano: módulos × cidades + usuários (services/precos.py);
 o preço é sempre calculado aqui no servidor.
 
 Coleções no Firestore: pedidos/{id}, pagamentos_creditados/{payment_id};
-em contas/{uid}: asaas_cliente, plano_chave, usuarios e assinatura {id, pedido, plano, status}.
+em contas/{uid}: asaas_clientes {sandbox|producao: id}, plano_chave, usuarios e assinatura {id, pedido, plano, status}.
 """
 import logging
 import re
@@ -63,6 +63,7 @@ def asaas(metodo: str, caminho: str, **kw) -> dict:
             **kw,
         )
     except requests.RequestException as e:
+        logger.error("Asaas %s %s falhou: %s", metodo, caminho, type(e).__name__)
         raise PagamentoIndisponivel("Não foi possível falar com o sistema de pagamentos. Tente de novo.") from e
     if resp.status_code >= 500:
         raise PagamentoIndisponivel("O sistema de pagamentos está instável. Tente de novo em instantes.")
@@ -100,9 +101,18 @@ def cpf_cnpj_valido(doc: str) -> bool:
 
 
 # ─── Checkout ────────────────────────────────────────────────────────────────
+def ambiente_asaas() -> str:
+    return "sandbox" if "sandbox" in get_settings().asaas_url else "producao"
+
+
 def _cliente_asaas(conta: Conta, dados_conta: dict, nome: str, cpf_cnpj: str) -> str:
-    if dados_conta.get("asaas_cliente"):
-        return dados_conta["asaas_cliente"]
+    # o id do cliente só vale no ambiente em que foi criado (sandbox ≠ produção)
+    amb = ambiente_asaas()
+    salvo = (dados_conta.get("asaas_clientes") or {}).get(amb)
+    if not salvo and amb == "sandbox":
+        salvo = dados_conta.get("asaas_cliente")  # formato antigo (só existiu no sandbox)
+    if salvo:
+        return salvo
     achados = asaas("GET", "/customers", params={"externalReference": conta.uid, "limit": 1}).get("data") or []
     if achados:
         cliente_id = achados[0]["id"]
@@ -110,7 +120,7 @@ def _cliente_asaas(conta: Conta, dados_conta: dict, nome: str, cpf_cnpj: str) ->
         cliente_id = asaas("POST", "/customers", json={
             "name": nome, "cpfCnpj": cpf_cnpj, "email": conta.email, "externalReference": conta.uid,
         })["id"]
-    _db().collection("contas").document(conta.uid).set({"asaas_cliente": cliente_id}, merge=True)
+    _db().collection("contas").document(conta.uid).set({"asaas_clientes": {amb: cliente_id}}, merge=True)
     return cliente_id
 
 
@@ -120,9 +130,15 @@ def cidades_disponiveis() -> set[str]:
     return set(bq.obter_facets("venda")["cidades"]) | set(bq.obter_facets("aluguel")["cidades"])
 
 
+# versão dos Termos de uso / Política de privacidade (mudou o texto? mude aqui e no site: lib/empresa.ts)
+TERMOS_VERSAO = "2026-12-07"
+
+
 def checkout(conta: Conta, modulos: list[str], cidades: list[str], usuarios: int, forma: str,
-             nome: str, cpf_cnpj: str) -> dict:
+             nome: str, cpf_cnpj: str, aceite_termos: bool = False) -> dict:
     """Calcula o preço, cria o pedido e a cobrança; devolve {pedido, url, cotacao}."""
+    if not aceite_termos:
+        raise ErroPagamento("Para continuar, aceite os Termos de uso e a Política de privacidade.")
     if conta.titular:
         raise ErroPagamento("Seu acesso é pela equipe da sua imobiliária. Fale com o responsável pela conta.")
     if forma not in FORMAS:
@@ -164,6 +180,7 @@ def checkout(conta: Conta, modulos: list[str], cidades: list[str], usuarios: int
         "uid": conta.uid, "email": conta.email, "modulos": modulos, "cidades": cidades, "usuarios": usuarios,
         "forma": forma, "dias": dias, "nome_plano": nome_plano, "cotacao": cotacao,
         "valor_centavos": cotacao["total"], "status": "aguardando", "criado_em": _agora(),
+        "termos_aceitos": {"versao": TERMOS_VERSAO, "em": _agora()},
     }
     ref = db.collection("pedidos").document(pedido_id)
     ref.set(pedido)

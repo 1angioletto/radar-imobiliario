@@ -33,13 +33,15 @@
 -- ─────────────────────────────────────────────────────────────────────────────
 
 CREATE OR REPLACE VIEW `radar-imobiliario.real_estate.vw_liquidez_bairros` AS
--- 1ª coleta de cada portal: anúncio sem data de publicação que já estava no ar
--- nesse dia tem idade DESCONHECIDA (o VivaReal não informa a data na listagem;
--- sem isso todo o estoque inicial pareceria publicado no dia da estreia).
+-- Estreia de cada portal em cada mercado (fonte × finalidade × cidade × tipo):
+-- anúncio sem data de publicação visto até 7 dias depois da estreia tem idade
+-- DESCONHECIDA (o VivaReal não informa a data na listagem; sem isso o estoque
+-- inicial pareceria recém-publicado). Os 7 dias cobrem estreias parciais
+-- (cidade bloqueada no 1º dia e completada depois).
 WITH estreias AS (
-  SELECT fonte, MIN(data_primeira_captura) AS estreia_fonte
+  SELECT fonte, finalidade, cidade, tipo_imovel, MIN(data_primeira_captura) AS estreia_fonte
   FROM `radar-imobiliario.real_estate.raw_olx_historico`
-  GROUP BY fonte
+  GROUP BY fonte, finalidade, cidade, tipo_imovel
 ),
 
 base AS (
@@ -51,7 +53,7 @@ base AS (
     IF(REGEXP_CONTAINS(LOWER(bairro), r'(à|a) venda|para venda|dormit|quartos?\b|^casa |^terreno'),
        NULL, NULLIF(TRIM(bairro), '')) AS bairro,
     IFNULL(ativo, TRUE) AS ativo,
-    IF(data_publicacao IS NULL AND data_primeira_captura <= estreia_fonte, NULL,
+    IF(data_publicacao IS NULL AND data_primeira_captura <= DATE_ADD(estreia_fonte, INTERVAL 7 DAY), NULL,
        COALESCE(data_publicacao, data_primeira_captura, data_coleta)) AS data_entrada,
     fonte,
     data_publicacao,
@@ -67,7 +69,7 @@ base AS (
       IFNULL(CAST(vagas_garagem AS STRING), '')
     ) AS chave
   FROM `radar-imobiliario.real_estate.raw_olx_historico`
-  LEFT JOIN estreias USING (fonte)
+  LEFT JOIN estreias USING (fonte, finalidade, cidade, tipo_imovel)
   WHERE preco_anunciado > 0 AND cidade IS NOT NULL
   QUALIFY ROW_NUMBER() OVER (PARTITION BY id_imovel ORDER BY data_ultima_captura DESC) = 1
 ),
