@@ -62,3 +62,9 @@ def vitrine(slug_cidade: str, modulo: str = Query(default="aluguel", pattern="^(
         "preco_mediano": kpis["preco_mediano"],
         "amostra": amostra,
     }
+
+
+@router.get("/cidades")
+def cidades(modulo: str = Query(default="aluguel", pattern="^(venda|aluguel)$")):
+    """Cidades atendidas, para o sitemap e os links das páginas de campanha."""
+    return [{"cidade": c, "slug": slug(c)} for c in bq.obter_facets(modulo)["cidades"]]

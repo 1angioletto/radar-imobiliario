@@ -19,6 +19,7 @@ import { cn } from "@/lib/cn";
 import { useSessao } from "@/lib/auth";
 import { auth } from "@/lib/firebase";
 import { lerOrigem } from "@/lib/origem";
+import { cadastroConcluido } from "@/lib/rastreio";
 import { ehSegmento, inicioPorModulos, type Segmento } from "@/lib/segmentos";
 
 type Modo = "entrar" | "criar" | "recuperar";
@@ -101,6 +102,7 @@ function Formulario() {
         } catch {
           // sem problema: o app pergunta o perfil de novo no 1º acesso
         }
+        cadastroConcluido(user.uid, segmento); // Meta Pixel / GA4, se aceitou os cookies
         criando.current = false;
         await seguir();
       } else {

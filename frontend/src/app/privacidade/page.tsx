@@ -74,9 +74,16 @@ export default function Privacidade() {
 
       <h2>4. Cookies e armazenamento no navegador</h2>
       <p>
-        Usamos apenas o armazenamento necessário para manter você conectado e lembrar preferências, como o tema
-        claro ou escuro, além da origem do link de campanha pelo qual você chegou, quando houver. Não usamos cookies
-        de publicidade de terceiros.
+        Usamos o armazenamento necessário para manter você conectado e lembrar preferências, como o tema claro ou
+        escuro, além da origem do link de campanha pelo qual você chegou, quando houver.
+      </p>
+      <p>
+        <strong>Cookies de medição (opcionais):</strong> só se você aceitar no aviso de cookies, usamos o Meta Pixel
+        (Meta Platforms) e o Google Analytics (Google) para saber quantas pessoas visitam o site, de quais anúncios
+        vieram e quantas criaram conta. Esses serviços recebem dados de navegação, como páginas vistas, endereço IP,
+        navegador e o identificador da conta criada, e podem tratá-los fora do Brasil. Se você recusar, nada disso é
+        carregado e o site funciona igual. Para mudar de ideia, apague os dados do site no seu navegador: o aviso
+        aparece de novo.
       </p>
 
       <h2>5. Por quanto tempo guardamos</h2>
