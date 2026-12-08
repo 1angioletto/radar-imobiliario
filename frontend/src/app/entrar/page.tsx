@@ -3,8 +3,11 @@
 import { FirebaseError } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
+  getAdditionalUserInfo,
+  GoogleAuthProvider,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
 } from "firebase/auth";
 import { ArrowRight, Check, Flame, KeyRound, Loader2, MapPinned, PiggyBank } from "lucide-react";
 import Image from "next/image";
@@ -13,6 +16,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import SeletorSegmento from "@/components/conta/SeletorSegmento";
+import LoginGoogle from "@/components/entrar/LoginGoogle";
 import RedeImoveis from "@/components/entrar/RedeImoveis";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -33,7 +37,14 @@ const ERROS: Record<string, string> = {
   "auth/weak-password": "Use uma senha com pelo menos 8 caracteres.",
   "auth/too-many-requests": "Muitas tentativas. Espere alguns minutos e tente de novo.",
   "auth/network-request-failed": "Sem conexão. Verifique sua internet.",
+  "auth/popup-blocked": "O navegador bloqueou a janela do Google. Permita pop-ups para este site e tente de novo.",
+  "auth/operation-not-allowed": "O login com Google está indisponível no momento. Use e-mail e senha.",
+  "auth/account-exists-with-different-credential": "Esse e-mail já tem conta com senha. Entre com e-mail e senha.",
+  "auth/unauthorized-domain": "O login com Google está indisponível neste endereço. Use e-mail e senha.",
 };
+
+// fechar a janela do Google não é erro
+const CANCELADO = new Set(["auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/user-cancelled"]);
 
 const BENEFICIOS = [
   { Icone: Flame, texto: "Imóveis abaixo do preço/m² da própria região" },
@@ -58,6 +69,7 @@ function Formulario() {
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [comGoogle, setComGoogle] = useState(false);
 
   // destino: a página pedida ou o 1º módulo do plano (público final começa no Aluguel)
   const seguir = useCallback(async () => {
@@ -118,6 +130,40 @@ function Formulario() {
     }
   };
 
+  const entrarComGoogle = async () => {
+    setErro(null);
+    setAviso(null);
+    if (modo === "criar" && !segmento) return setErro("Conte pra gente quem você é.");
+    setComGoogle(true);
+    criando.current = true;
+    try {
+      const provedor = new GoogleAuthProvider();
+      provedor.setCustomParameters({ prompt: "select_account" });
+      const resultado = await signInWithPopup(auth, provedor);
+      const { user } = resultado;
+      // conta nova com o perfil já escolhido: grava como no cadastro por e-mail.
+      // Sem perfil (veio pela aba Entrar), o app pergunta no 1º acesso.
+      if (getAdditionalUserInfo(resultado)?.isNewUser && segmento) {
+        try {
+          qc.setQueryData(["conta", user.uid], await api.definirSegmento(segmento, lerOrigem()));
+        } catch {
+          // sem problema: o app pergunta o perfil de novo no 1º acesso
+        }
+        cadastroConcluido(user.uid, segmento, "google");
+      }
+      criando.current = false;
+      await seguir();
+    } catch (err) {
+      criando.current = false;
+      const codigo = err instanceof FirebaseError ? err.code : "";
+      if (CANCELADO.has(codigo)) return;
+      console.warn("Login com Google falhou:", codigo || err);
+      setErro(ERROS[codigo] ?? "Não foi possível entrar com o Google. Tente de novo.");
+    } finally {
+      setComGoogle(false);
+    }
+  };
+
   const titulo = { entrar: "Entrar", criar: "Criar conta", recuperar: "Recuperar senha" }[modo];
 
   return (
@@ -151,15 +197,25 @@ function Formulario() {
         </div>
       )}
 
-      <form onSubmit={enviar} className="mt-6 space-y-4" noValidate>
-        {modo === "criar" && (
-          <div>
-            <span className="text-sm font-medium">Quem é você?</span>
-            <div className="mt-1.5">
-              <SeletorSegmento valor={segmento} onChange={setSegmento} />
-            </div>
+      {modo === "criar" && (
+        <div className="mt-6">
+          <span className="text-sm font-medium">Quem é você?</span>
+          <div className="mt-1.5">
+            <SeletorSegmento valor={segmento} onChange={setSegmento} />
           </div>
-        )}
+        </div>
+      )}
+
+      {modo !== "recuperar" && (
+        <LoginGoogle
+          rotulo={modo === "criar" ? "Criar conta com Google" : "Entrar com Google"}
+          carregando={comGoogle}
+          desativado={comGoogle || enviando}
+          onClick={entrarComGoogle}
+        />
+      )}
+
+      <form onSubmit={enviar} className={cn("space-y-4", modo === "recuperar" && "mt-6")} noValidate>
         <label className="block">
           <span className="text-sm font-medium">E-mail</span>
           <input
@@ -200,7 +256,7 @@ function Formulario() {
         {aviso && <p className="flex gap-2 rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand-strong dark:text-brand"><Check size={16} className="mt-0.5 shrink-0" />{aviso}</p>}
 
         <button
-          type="submit" disabled={enviando}
+          type="submit" disabled={enviando || comGoogle}
           className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-strong text-sm font-medium text-white transition-colors hover:bg-brand disabled:opacity-60"
         >
           {enviando ? <Loader2 size={16} className="animate-spin" /> : modo === "recuperar" ? <KeyRound size={16} /> : <ArrowRight size={16} />}

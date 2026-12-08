@@ -92,7 +92,7 @@ export function paginaVista(): void {
 }
 
 /** Conta criada. Uma vez por conta; o eventID permite casar com a API de Conversões depois. */
-export function cadastroConcluido(uid: string, segmento: string): void {
+export function cadastroConcluido(uid: string, segmento: string, metodo: "email" | "google" = "email"): void {
   if (!carregarRastreio()) return;
   try {
     const chave = `radar.cadastro.${uid}`;
@@ -100,7 +100,7 @@ export function cadastroConcluido(uid: string, segmento: string): void {
     localStorage.setItem(chave, "1");
     const w = window as Janela;
     w.fbq?.("track", "CompleteRegistration", { content_name: segmento, status: true }, { eventID: `cadastro-${uid}` });
-    w.gtag?.("event", "sign_up", { method: "email", segmento });
+    w.gtag?.("event", "sign_up", { method: metodo, segmento });
   } catch {
     // ignora
   }

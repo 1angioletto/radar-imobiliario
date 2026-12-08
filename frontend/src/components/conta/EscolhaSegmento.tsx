@@ -9,6 +9,7 @@ import SeletorSegmento from "@/components/conta/SeletorSegmento";
 import { api } from "@/lib/api";
 import { useSessao } from "@/lib/auth";
 import { lerOrigem } from "@/lib/origem";
+import { cadastroConcluido } from "@/lib/rastreio";
 import { inicioPorModulos, type Segmento } from "@/lib/segmentos";
 
 /** Tela de 1º acesso para quem ainda não escolheu o perfil (contas antigas ou cadastro interrompido). */
@@ -21,8 +22,14 @@ export default function EscolhaSegmento() {
 
   const salvar = useMutation({
     mutationFn: (s: Segmento) => api.definirSegmento(s, lerOrigem()),
-    onSuccess: (conta) => {
+    onSuccess: (conta, s) => {
       qc.setQueryData(["conta", usuario?.uid], conta);
+      // conta criada há menos de 1 dia (ex.: entrou com Google pela aba Entrar) conta como cadastro; não se repete por conta
+      const criadaEm = Date.parse(usuario?.metadata.creationTime ?? "");
+      if (usuario && Date.now() - criadaEm < 86_400_000) {
+        const google = usuario.providerData.some((p) => p.providerId === "google.com");
+        cadastroConcluido(usuario.uid, s, google ? "google" : "email");
+      }
       const modulo = pathname.split("/")[1];
       if ((modulo === "venda" || modulo === "aluguel") && !conta.modulos.includes(modulo)) {
         router.replace(inicioPorModulos(conta.modulos));
