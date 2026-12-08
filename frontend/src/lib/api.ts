@@ -4,6 +4,7 @@ import type {
 
 import { auth } from "@/lib/firebase";
 import type { Origem } from "@/lib/origem";
+import { dadosRastreio } from "@/lib/rastreio";
 import type { Segmento } from "@/lib/segmentos";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -168,8 +169,9 @@ export const equipe = {
 
 export const api = {
   conta: () => req<Conta>("/api/conta"),
+  // fim do cadastro: leva a origem da campanha e, se aceitou cookies, os dados da API de Conversões
   definirSegmento: (segmento: Segmento, origem?: Origem) =>
-    req<Conta>("/api/conta/segmento", json("POST", { segmento, ...(origem ? { origem } : {}) })),
+    req<Conta>("/api/conta/segmento", json("POST", { segmento, ...(origem ? { origem } : {}), rastreio: dadosRastreio() })),
   imoveis: (filtros: Filtros, o: { page?: number; pageSize?: number; ordenar?: Ordenacao; busca?: string } = {}) =>
     req<PaginaImoveis>(
       `/api/imoveis?${qs(filtros, { page: o.page ?? 1, page_size: o.pageSize ?? 12, ordenar: o.ordenar ?? "score", busca: o.busca })}`,

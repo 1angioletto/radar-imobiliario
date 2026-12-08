@@ -3,6 +3,8 @@
 // o ID estiver configurado no build (NEXT_PUBLIC_META_PIXEL_ID / NEXT_PUBLIC_GA_ID).
 // Qualquer falha aqui é ignorada: medição nunca pode atrapalhar o site.
 
+import { lerFbclid } from "@/lib/origem";
+
 const PIXEL = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() ?? "";
 const GA = process.env.NEXT_PUBLIC_GA_ID?.trim() ?? "";
 const CHAVE = "radar.consentimento";
@@ -88,6 +90,51 @@ export function paginaVista(): void {
     w.gtag?.("event", "page_view", { page_location: window.location.href, page_title: document.title });
   } catch {
     // ignora
+  }
+}
+
+/** Toque em "Ver todos grátis" na página de campanha: sinal de intenção (evento Lead). Uma vez por visita. */
+export function leadCampanha(cidade: string): void {
+  if (!carregarRastreio()) return;
+  try {
+    const chave = `radar.lead.${cidade}`;
+    if (sessionStorage.getItem(chave)) return;
+    sessionStorage.setItem(chave, "1");
+    const w = window as Janela;
+    const id = `lead-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    w.fbq?.("track", "Lead", { content_name: "ver-todos", content_category: cidade }, { eventID: id });
+    w.gtag?.("event", "generate_lead", { cidade });
+  } catch {
+    // ignora
+  }
+}
+
+function cookie(nome: string): string | undefined {
+  const par = document.cookie.split("; ").find((c) => c.startsWith(`${nome}=`));
+  return par ? decodeURIComponent(par.slice(nome.length + 1)) : undefined;
+}
+
+export interface Rastreio {
+  consentimento: Consentimento | null;
+  fbp?: string;
+  fbc?: string;
+  url?: string;
+}
+
+/** Dados que o servidor usa na API de Conversões. Sem consentimento, só diz que não houve. */
+export function dadosRastreio(): Rastreio {
+  const consentimento = lerConsentimento();
+  if (consentimento !== "aceito") return { consentimento };
+  try {
+    const clique = lerFbclid();
+    return {
+      consentimento,
+      fbp: cookie("_fbp"),
+      fbc: cookie("_fbc") ?? (clique ? `fb.1.${clique.t}.${clique.v}` : undefined),
+      url: window.location.href.slice(0, 500),
+    };
+  } catch {
+    return { consentimento };
   }
 }
 

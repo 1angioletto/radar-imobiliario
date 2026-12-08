@@ -2,7 +2,7 @@
 
 import { ExternalLink, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { lerOrigem } from "@/lib/origem";
+import { lerFbclid, lerOrigem } from "@/lib/origem";
 
 // Navegadores dentro de apps (Facebook, Instagram, Messenger, TikTok...). O Google
 // bloqueia o login nesses navegadores ("disallowed_useragent"), então ali o botão
@@ -25,6 +25,9 @@ function linkChrome(): string {
       if (k.startsWith("utm_") && v && !url.searchParams.has(k)) url.searchParams.set(k, v);
     }
   }
+  // clique do anúncio: o Chrome não enxerga o armazenamento do app, então vai na URL
+  const clique = lerFbclid();
+  if (clique && !url.searchParams.has("fbclid")) url.searchParams.set("fbclid", clique.v);
   return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=com.android.chrome;end`;
 }
 

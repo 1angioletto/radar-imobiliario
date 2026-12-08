@@ -42,7 +42,13 @@ class Settings(BaseSettings):
     # dias para pagar uma cobrança avulsa (Pix/boleto/cartão na página do Asaas)
     asaas_dias_vencimento: int = 3
 
-    @field_validator("asaas_url", "asaas_api_key", "asaas_webhook_token")
+    # API de Conversões da Meta. Sem token, nada é enviado. O token vem do Secret Manager.
+    meta_pixel_id: str = "1642581727892901"
+    meta_capi_token: str = ""
+    meta_api_versao: str = "v23.0"
+    meta_capi_test_code: str = ""  # código de teste do Gerenciador de Eventos (só para validar)
+
+    @field_validator("asaas_url", "asaas_api_key", "asaas_webhook_token", "meta_capi_token", "meta_capi_test_code")
     @classmethod
     def _sem_espacos(cls, v: str) -> str:
         # segredo colado no console costuma vir com quebra de linha no fim
