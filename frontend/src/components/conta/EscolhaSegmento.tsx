@@ -8,6 +8,7 @@ import { useState } from "react";
 import SeletorSegmento from "@/components/conta/SeletorSegmento";
 import { api } from "@/lib/api";
 import { useSessao } from "@/lib/auth";
+import { lerOrigem } from "@/lib/origem";
 import { inicioPorModulos, type Segmento } from "@/lib/segmentos";
 
 /** Tela de 1º acesso para quem ainda não escolheu o perfil (contas antigas ou cadastro interrompido). */
@@ -19,7 +20,7 @@ export default function EscolhaSegmento() {
   const [segmento, setSegmento] = useState<Segmento | null>(null);
 
   const salvar = useMutation({
-    mutationFn: (s: Segmento) => api.definirSegmento(s),
+    mutationFn: (s: Segmento) => api.definirSegmento(s, lerOrigem()),
     onSuccess: (conta) => {
       qc.setQueryData(["conta", usuario?.uid], conta);
       const modulo = pathname.split("/")[1];

@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from google.api_core.exceptions import GoogleAPIError
 
 from .config import get_settings
-from .routers import admin, conta, equipe, ia, imoveis, pagamentos, stats
+from .routers import admin, conta, equipe, ia, imoveis, pagamentos, publico, stats
 from .services import bigquery as bq
 
 logging.basicConfig(level=logging.INFO)
@@ -74,3 +74,4 @@ app.include_router(conta.router)
 app.include_router(admin.router)
 app.include_router(pagamentos.router)
 app.include_router(equipe.router)
+app.include_router(publico.router)
