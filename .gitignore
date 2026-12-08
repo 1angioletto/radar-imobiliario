@@ -34,3 +34,6 @@ Thumbs.db
 
 # Saídas de debug do scraper (HTML/screenshots de páginas)
 debug/
+
+# vídeos e áudios gerados pelo agente video
+marketing/videos/arquivos/
