@@ -142,8 +142,22 @@ def carregar_conta(uid: str, email: Optional[str]) -> Conta:
     return _para_conta(uid, dados)
 
 
-def definir_segmento(uid: str, segmento: str) -> Conta:
+CAMPOS_ORIGEM = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "pagina")
+
+
+def limpar_origem(origem) -> dict | None:
+    """Só as chaves conhecidas, como texto curto; o resto é descartado."""
+    if not isinstance(origem, dict):
+        return None
+    limpo = {k: str(origem[k]).strip()[:100] for k in CAMPOS_ORIGEM if isinstance(origem.get(k), (str, int, float))}
+    limpo = {k: v for k, v in limpo.items() if v}
+    return limpo or None
+
+
+def definir_segmento(uid: str, segmento: str, origem: dict | None = None) -> Conta:
     """1ª escolha do segmento. No teste grátis, libera os módulos do segmento.
+
+    `origem` (utm_* do link de campanha) é gravada uma vez, junto com o cadastro.
 
     Não troca um segmento já escolhido (senão bastaria trocar para ganhar módulos);
     contas com plano pago ou convite mantêm os módulos do plano.
@@ -158,6 +172,9 @@ def definir_segmento(uid: str, segmento: str) -> Conta:
     if dados.get("segmento"):
         raise HTTPException(status_code=409, detail="O perfil já foi escolhido. Fale com o suporte para mudar.")
     novo = {"segmento": segmento, "segmento_em": datetime.now(timezone.utc).isoformat()}
+    origem = limpar_origem(origem)
+    if origem and not dados.get("origem"):
+        novo["origem"] = origem
     if dados.get("plano") == PLANO_TESTE["plano"] and not dados.get("plano_id"):
         atuais = dados.get("modulos") or []
         novo["modulos"] = [m for m in MODULOS if m in atuais or m in SEGMENTOS[segmento]["teste"]]

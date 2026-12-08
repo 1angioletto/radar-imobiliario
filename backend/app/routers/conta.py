@@ -8,6 +8,7 @@ router = APIRouter(prefix="/api/conta", tags=["conta"])
 
 class EscolhaSegmento(BaseModel):
     segmento: str
+    origem: dict | None = None  # utm_* do link de campanha (opcional)
 
 
 def _resposta(conta: Conta) -> dict:
@@ -45,4 +46,4 @@ def escolher_segmento(escolha: EscolhaSegmento, conta: Conta = Depends(conta_atu
     """1ª escolha do perfil; no teste grátis libera os módulos correspondentes."""
     if conta is CONTA_LIVRE:  # modo sem login (dev)
         return _resposta(conta)
-    return _resposta(definir_segmento(conta.uid, escolha.segmento))
+    return _resposta(definir_segmento(conta.uid, escolha.segmento, escolha.origem))

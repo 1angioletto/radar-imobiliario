@@ -152,6 +152,22 @@ def test_segmento_libera_modulos_do_teste(monkeypatch, segmento, esperado):
     assert e.value.status_code == 409
 
 
+def test_segmento_grava_origem_da_campanha_limpa(monkeypatch):
+    banco = {"u1": {"email": "a@b.com", "plano": "Teste grátis", "modulos": []}}
+    monkeypatch.setattr(auth, "_db", lambda: _Db(banco))
+    origem = {"utm_source": " facebook ", "utm_campaign": "x" * 300, "pagina": "/entrar", "hack": "y", "utm_term": {"a": 1}}
+    auth.definir_segmento("u1", "pessoa", origem)
+    assert banco["u1"]["origem"] == {"utm_source": "facebook", "utm_campaign": "x" * 100, "pagina": "/entrar"}
+
+
+def test_segmento_sem_origem_nao_grava_nada(monkeypatch):
+    banco = {"u1": {"email": "a@b.com", "plano": "Teste grátis", "modulos": []}}
+    monkeypatch.setattr(auth, "_db", lambda: _Db(banco))
+    auth.definir_segmento("u1", "pessoa", {"hack": "y"})
+    assert "origem" not in banco["u1"]
+    assert auth.limpar_origem("texto") is None and auth.limpar_origem(None) is None
+
+
 def test_segmento_nao_mexe_em_plano_pago_nem_aceita_invalido(monkeypatch):
     banco = {"u1": {"plano": "Venda", "plano_id": "venda", "modulos": ["venda"]}}
     monkeypatch.setattr(auth, "_db", lambda: _Db(banco))
@@ -172,7 +188,7 @@ def test_rota_de_segmento(cliente, monkeypatch):
     monkeypatch.setattr(auth, "validar_token", lambda t: {"sub": "u1", "email": "a@b.com"})
     monkeypatch.setattr(auth, "carregar_conta", lambda uid, email: _conta(modulos=[]))
     from app.routers import conta as rota
-    monkeypatch.setattr(rota, "definir_segmento", lambda uid, seg: _conta(modulos=["aluguel"], segmento=seg))
+    monkeypatch.setattr(rota, "definir_segmento", lambda uid, seg, origem=None: _conta(modulos=["aluguel"], segmento=seg))
     r = cliente.post("/api/conta/segmento", json={"segmento": "pessoa"}, headers={"Authorization": "Bearer x"})
     assert r.status_code == 200 and r.json()["segmento"] == "pessoa" and r.json()["modulos"] == ["aluguel"]
     assert {s["id"] for s in cliente.get("/api/conta/segmentos").json()} == {"pessoa", "imobiliaria", "corretor", "investidor"}

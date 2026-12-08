@@ -31,6 +31,10 @@ export default function Privacidade() {
           necessários para segurança e para manter o serviço funcionando.
         </li>
         <li>
+          <strong>Origem do cadastro:</strong> se você chegou por um link de campanha (por exemplo, um anúncio), guardamos
+          de onde veio (rede, campanha e página de entrada) para saber quais divulgações funcionam.
+        </li>
+        <li>
           <strong>Anúncios de imóveis:</strong> os anúncios exibidos vêm de portais públicos e podem conter o nome do
           anunciante (normalmente uma imobiliária ou corretor). Mostramos esses dados como estão no anúncio, com o link
           para a fonte.
@@ -71,7 +75,8 @@ export default function Privacidade() {
       <h2>4. Cookies e armazenamento no navegador</h2>
       <p>
         Usamos apenas o armazenamento necessário para manter você conectado e lembrar preferências, como o tema
-        claro ou escuro. Não usamos cookies de publicidade de terceiros.
+        claro ou escuro, além da origem do link de campanha pelo qual você chegou, quando houver. Não usamos cookies
+        de publicidade de terceiros.
       </p>
 
       <h2>5. Por quanto tempo guardamos</h2>

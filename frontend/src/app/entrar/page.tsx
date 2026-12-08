@@ -18,6 +18,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useSessao } from "@/lib/auth";
 import { auth } from "@/lib/firebase";
+import { lerOrigem } from "@/lib/origem";
 import { ehSegmento, inicioPorModulos, type Segmento } from "@/lib/segmentos";
 
 type Modo = "entrar" | "criar" | "recuperar";
@@ -96,7 +97,7 @@ function Formulario() {
         criando.current = true;
         const { user } = await createUserWithEmailAndPassword(auth, email.trim(), senha);
         try {
-          qc.setQueryData(["conta", user.uid], await api.definirSegmento(segmento));
+          qc.setQueryData(["conta", user.uid], await api.definirSegmento(segmento, lerOrigem()));
         } catch {
           // sem problema: o app pergunta o perfil de novo no 1º acesso
         }
