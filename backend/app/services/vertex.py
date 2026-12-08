@@ -8,14 +8,26 @@ from . import bigquery as bq
 logger = logging.getLogger(__name__)
 
 try:
-    import vertexai
-    from vertexai.generative_models import GenerativeModel
+    from google import genai
 
     VERTEX_DISPONIVEL = True
 except Exception:  # pragma: no cover
     VERTEX_DISPONIVEL = False
 
 _settings = get_settings()
+_cliente = None
+
+
+def _get_cliente():
+    """Cliente do Gemini no Vertex AI, criado uma vez por processo."""
+    global _cliente
+    if _cliente is None:
+        _cliente = genai.Client(
+            vertexai=True,
+            project=_settings.project_id,
+            location=_settings.vertex_location,
+        )
+    return _cliente
 
 PROMPT_TEMPLATE = """Você é um analista sênior de inteligência imobiliária do produto Radar Imobiliário.
 
@@ -47,7 +59,7 @@ def perguntar(pergunta: str, filtros: Filtros) -> tuple[str, str | None]:
     if not VERTEX_DISPONIVEL:
         return (
             "Vertex AI não está disponível neste ambiente. "
-            "Instale google-cloud-aiplatform e verifique as credenciais.",
+            "Instale google-genai e verifique as credenciais.",
             None,
         )
 
@@ -58,11 +70,11 @@ def perguntar(pergunta: str, filtros: Filtros) -> tuple[str, str | None]:
     )
 
     erros: list[str] = []
-    vertexai.init(project=_settings.project_id, location=_settings.vertex_location)
+    cliente = _get_cliente()
 
     for modelo in _settings.modelos_vertex:
         try:
-            resposta = GenerativeModel(modelo).generate_content(prompt)
+            resposta = cliente.models.generate_content(model=modelo, contents=prompt)
             texto = _extrair_texto(resposta)
             if texto:
                 return texto, modelo

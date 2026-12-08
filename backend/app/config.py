@@ -21,9 +21,11 @@ class Settings(BaseSettings):
     mart_bairros: str = "mart_bairros_inteligencia"
     view_liquidez: str = "vw_liquidez_bairros"
 
-    vertex_location: str = "us-central1"
-    vertex_model: str = "gemini-2.5-flash"
-    vertex_fallback_models: str = "gemini-2.0-flash-001,gemini-2.0-flash-lite-001"
+    # Os Gemini 3.x só respondem no endpoint "global" do Vertex AI
+    # (o 2.5 e o 2.0 foram desligados e davam 404 em us-central1).
+    vertex_location: str = "global"
+    vertex_model: str = "gemini-3.5-flash"
+    vertex_fallback_models: str = "gemini-3.1-flash-lite,gemini-3-flash-preview"
 
     cors_origins: str = "http://localhost:3000"
     preco_minimo_venda: int = 30000

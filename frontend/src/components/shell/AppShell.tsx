@@ -46,7 +46,7 @@ function useHrefComFiltros() {
 export function TemaToggle() {
   const { resolvedTheme, setTheme } = useTheme();
   const [montado, setMontado] = useState(false);
-  useEffect(() => setMontado(true), []);
+  useEffect(() => { setMontado(true); }, []);
   const escuro = montado && resolvedTheme === "dark";
   return (
     <button
