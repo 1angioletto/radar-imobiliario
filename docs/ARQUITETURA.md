@@ -99,7 +99,17 @@ A expiração de 60 dias (herança do modo sandbox, que apagou tudo em setembro)
 - **Mediana da região**: mesma finalidade (venda ≠ aluguel) + cidade + tipo +
   bairro (≥ 5 anúncios); senão cidade + tipo.
 - **Faixas plausíveis**: descartam área/preço/m² corrompidos (ex.: "1.200 m²" lido como 1,2).
-- **Duplicados**: mesma cidade, tipo, bairro, área, quartos, banheiros e vagas.
+- **Anúncios agrupados** (desde 08/12/2026): o mesmo imóvel na OLX e no VivaReal
+  (ou com vários corretores) vira **uma linha** — mesma finalidade, cidade, tipo,
+  bairro, área, quartos, banheiros, vagas **e preço exato** (sem bairro, não agrupa).
+  Fica o anúncio mais completo (com data, descrição, mais fotos); coordenadas, data
+  mais antiga e queda de preço vêm do grupo. Colunas `qtd_anuncios_agrupados`,
+  `portais`, `urls_anuncios`. O termômetro também conta o imóvel uma vez.
+  Na estreia: 65.017 anúncios → 48.526 imóveis; ~60% dos anúncios da OLX estavam
+  também no VivaReal. Preço com tolerância (±3%) foi descartado: encadeava preços
+  próximos e juntava lotes diferentes de um mesmo loteamento.
+- **Similares**: mesma chave sem o preço — mesmo tipo de imóvel a preços
+  diferentes (`possivel_duplicado`, "menor preço entre similares").
 - **Rentabilidade bruta** (venda): área × mediana do aluguel/m² (bairro com ≥ 5
   aluguéis, senão cidade) × 12 ÷ preço. Mostrada só entre 2–12% a.a., ≤ 1.000 m²
   e preço/m² até 60% abaixo da região.
