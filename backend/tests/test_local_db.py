@@ -22,7 +22,8 @@ def _linha(i, preco, area=100, bairro="Centro", ativo="True", anterior="", final
     return {
         "id_imovel": str(i), "titulo": f"Casa {i}", "descricao": "", "tipo_imovel": "casa",
         "finalidade": finalidade, "preco_anunciado": preco, "area_total_m2": area, "quartos": i % 4,
-        "banheiros": 1, "vagas_garagem": 1, "bairro": bairro, "cidade": "Boituva", "estado": "SP",
+        # banheiros = i: cada linha é um imóvel distinto (não agrupa)
+        "banheiros": i, "vagas_garagem": 1, "bairro": bairro, "cidade": "Boituva", "estado": "SP",
         "url_anuncio": f"https://x/{i}", "imagem_principal_url": "https://img/x.jpg", "qtd_imagens": 8,
         "data_coleta": "2026-12-01", "ativo": ativo, "preco_anterior": anterior,
         "data_publicacao": "2026-10-01", "data_primeira_captura": "2026-10-01",
@@ -191,3 +192,61 @@ def test_estoque_da_estreia_de_um_portal_tem_idade_desconhecida(tmp_path, monkey
     assert scores == 0
     olx = db.execute("SELECT MIN(dias_anunciado) FROM tb_oportunidades_web WHERE id_imovel NOT LIKE 'v%'").fetchone()[0]
     assert olx is not None
+
+
+def _db_com(tmp_path, monkeypatch, linhas, extras):
+    arq = tmp_path / "imoveis_mix_historico.csv"
+    with open(arq, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=CAMPOS + extras)
+        w.writeheader()
+        w.writerows(linhas)
+
+    from app.config import get_settings
+    from app.services import local_db
+
+    monkeypatch.setattr(get_settings(), "dados_locais_glob", str(arq))
+    monkeypatch.setattr(local_db, "_con", None)
+    monkeypatch.setattr(local_db, "_assinatura", None)
+    return local_db._conexao()
+
+
+def test_mesmo_imovel_em_dois_portais_vira_um_anuncio(tmp_path, monkeypatch):
+    """OLX e VivaReal (ou 2 corretores) anunciando o mesmo imóvel: uma linha só,
+    com o anúncio mais completo e o que faltar vindo do grupo."""
+    extras = ["fonte", "latitude", "longitude"]
+    linhas = [{**_linha(i, 500_000), "fonte": "olx_playwright"} for i in range(1, 6)]
+    olx = {**_linha(7, 400_000), "fonte": "olx_playwright", "anterior": "",
+           "preco_anterior": 450_000, "data_publicacao": "2026-09-01"}
+    vr = {**_linha(7, 400_000), "id_imovel": "vivareal-7", "fonte": "vivareal_playwright",
+          "url_anuncio": "https://vr/7", "data_publicacao": "", "latitude": -23.3, "longitude": -47.6}
+    vr2 = {**vr, "id_imovel": "vivareal-8", "url_anuncio": "https://vr/8"}   # outro corretor
+    outro_preco = {**vr, "id_imovel": "vivareal-9", "preco_anunciado": 410_000}  # preço diferente
+    linhas += [olx, vr, vr2, outro_preco]
+    db = _db_com(tmp_path, monkeypatch, [{k: v for k, v in l.items() if k != "anterior"} for l in linhas], extras)
+
+    r = db.execute(
+        "SELECT id_imovel, qtd_anuncios_agrupados, portais, urls_anuncios, latitude, longitude, "
+        "preco_anterior, possivel_duplicado FROM tb_oportunidades_web "
+        "WHERE id_imovel IN ('7', 'vivareal-7', 'vivareal-8', 'vivareal-9') ORDER BY id_imovel"
+    ).fetchall()
+    assert [l[0] for l in r] == ["7", "vivareal-9"]        # o da OLX (tem data) representa o grupo
+    grupo = r[0]
+    assert grupo[1] == 3 and grupo[2] == "OLX, VivaReal"
+    assert grupo[3].split(" ")[0] == "https://x/7" and "https://vr/8" in grupo[3]
+    assert (grupo[4], grupo[5]) == (-23.3, -47.6)          # coordenadas do VivaReal
+    assert grupo[6] == 450_000
+    assert grupo[7] is True                                 # há similar a outro preço (vivareal-9)
+
+    # termômetro: o grupo conta 1 no estoque (5 + grupo + vivareal-9 = 7)
+    estoque = db.execute(
+        "SELECT estoque_ativo FROM vw_liquidez_bairros WHERE nivel = 'bairro' AND finalidade = 'venda'"
+    ).fetchone()[0]
+    assert estoque == 7
+
+
+def test_sem_bairro_nao_agrupa(tmp_path, monkeypatch):
+    a = {**_linha(1, 500_000), "bairro": "", "fonte": "olx_playwright"}
+    b = {**a, "id_imovel": "vivareal-1", "fonte": "vivareal_playwright"}
+    db = _db_com(tmp_path, monkeypatch, [a, b], ["fonte"])
+    n = db.execute("SELECT COUNT(*), MAX(qtd_anuncios_agrupados) FROM tb_oportunidades_web").fetchone()
+    assert n == (2, 1)

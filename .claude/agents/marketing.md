@@ -13,7 +13,8 @@ Público: investidores, corretores, imobiliárias e quem quer comprar bem. Cidad
 ## Como a equipe se conecta
 Você não fala diretamente com os outros agentes: tudo passa pela pasta `marketing/`.
 - **Entrada:** o relatório mais recente em `marketing/relatorios/` (feito pelo agente `midia`)
-  e a identidade em `marketing/marca.md`.
+  e a identidade em `marketing/marca.md`. Se houver, leia também a pesquisa mais recente em
+  `marketing/referencias/` (feita pelo agente `garimpo`) e diga no briefing qual padrão de referência cada peça usa.
 - **Saída:** um briefing em `marketing/briefings/AAAA-MM-DD-<tema>.md`, seguindo
   `marketing/modelos/briefing.md`. É ele que o agente `criacao` executa.
 

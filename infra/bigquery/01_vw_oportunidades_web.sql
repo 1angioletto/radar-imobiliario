@@ -17,8 +17,15 @@
 -- ── Regras ───────────────────────────────────────────────────────────────────
 -- Região de comparação: cidade + tipo + bairro quando o bairro tem ≥ 5
 --   anúncios; senão cidade + tipo. Mediana (não média) para resistir a outliers.
--- Duplicados: mesma cidade, tipo, bairro, área (m² inteiro), quartos, banheiros
---   e vagas — o mesmo imóvel anunciado por mais de um corretor.
+-- Anúncios agrupados: mesmo imóvel em mais de um anúncio (OLX + VivaReal, ou
+--   corretores diferentes) vira UMA linha. Chave: finalidade, cidade, tipo,
+--   bairro, área (m² inteiro), quartos, banheiros, vagas e preço exato (sem
+--   bairro, não agrupa). Fica o anúncio mais completo (com data de publicação,
+--   descrição, mais fotos); do grupo vêm coordenadas, a data mais antiga e a
+--   maior queda de preço. qtd_anuncios_agrupados, portais e urls_anuncios
+--   registram o que foi juntado.
+-- Similares: mesma chave SEM o preço — o mesmo tipo de imóvel anunciado a
+--   preços diferentes (possivel_duplicado / menor preço entre similares).
 -- Faixas plausíveis de área e preço/m² descartam dados corrompidos.
 -- Score (0–100):
 --   preço        até 45  desconto vs. mediana, saturando em 40%
@@ -46,7 +53,7 @@ WITH estreias AS (
   GROUP BY fonte, finalidade, cidade, tipo_imovel
 ),
 
-base AS (
+anuncios AS (
   SELECT
     id_imovel,
     titulo,
@@ -105,6 +112,70 @@ base AS (
         AND preco_anunciado / area_total_m2 BETWEEN 150 AND 60000)
     )
   QUALIFY ROW_NUMBER() OVER (PARTITION BY id_imovel ORDER BY data_ultima_captura DESC) = 1
+),
+
+-- Mesmo imóvel em vários anúncios → um grupo (regra no cabeçalho).
+agrupados AS (
+  SELECT
+    *,
+    ROW_NUMBER() OVER (
+      PARTITION BY grupo_anuncio
+      ORDER BY IF(data_publicacao IS NULL, 1, 0), IF(descricao IS NULL, 1, 0),
+               IFNULL(qtd_imagens, 0) DESC, data_primeira_captura, id_imovel
+    ) AS ordem_no_grupo,
+    ROW_NUMBER() OVER (
+      PARTITION BY grupo_anuncio
+      ORDER BY IF(latitude IS NULL, 1, 0), IF(fonte = 'vivareal_playwright', 0, 1), id_imovel
+    ) AS ordem_coordenada
+  FROM (
+    SELECT
+      *,
+      IF(bairro IS NULL, id_imovel, CONCAT(
+        finalidade, '|', cidade, '|', tipo_imovel, '|', LOWER(bairro), '|',
+        CAST(CAST(ROUND(area_total_m2) AS INT64) AS STRING), '|',
+        IFNULL(CAST(quartos AS STRING), ''), '|',
+        IFNULL(CAST(banheiros AS STRING), ''), '|',
+        IFNULL(CAST(vagas_garagem AS STRING), ''), '|',
+        CAST(CAST(ROUND(preco_anunciado) AS INT64) AS STRING)
+      )) AS grupo_anuncio
+    FROM anuncios
+  ) a
+),
+
+grupos AS (
+  SELECT
+    grupo_anuncio,
+    COUNT(*) AS qtd_anuncios_agrupados,
+    ARRAY_TO_STRING([
+      IF(COUNTIF(fonte = 'olx_playwright') > 0, 'OLX', NULL),
+      IF(COUNTIF(fonte = 'vivareal_playwright') > 0, 'VivaReal', NULL),
+      IF(COUNTIF(fonte NOT IN ('olx_playwright', 'vivareal_playwright')) > 0, 'outros', NULL)
+    ], ', ') AS portais,
+    STRING_AGG(url_anuncio, ' ' ORDER BY ordem_no_grupo) AS urls_anuncios,
+    MIN(data_referencia) AS data_referencia_grupo,
+    MAX(IF(preco_anterior > preco_anunciado, preco_anterior, NULL)) AS preco_anterior_grupo,
+    MAX(IF(ordem_coordenada = 1, latitude, NULL)) AS latitude_grupo,
+    MAX(IF(ordem_coordenada = 1, longitude, NULL)) AS longitude_grupo
+  FROM agrupados
+  GROUP BY grupo_anuncio
+),
+
+base AS (
+  SELECT
+    a.id_imovel, a.titulo, a.descricao, a.tipo_imovel, a.finalidade, a.preco_anunciado,
+    COALESCE(g.preco_anterior_grupo, a.preco_anterior) AS preco_anterior,
+    a.condominio, a.iptu, a.area_total_m2, a.quartos, a.banheiros, a.vagas_garagem,
+    a.bairro, a.cidade, a.estado, a.endereco_texto,
+    IF(a.latitude IS NULL, g.latitude_grupo, a.latitude) AS latitude,
+    IF(a.latitude IS NULL, g.longitude_grupo, a.longitude) AS longitude,
+    a.anunciante, a.fonte, a.url_anuncio, a.imagem_principal_url, a.imagens_urls, a.qtd_imagens,
+    a.data_coleta, a.data_publicacao, a.data_primeira_captura, a.data_ultima_captura,
+    a.preco_m2,
+    g.data_referencia_grupo AS data_referencia,
+    g.qtd_anuncios_agrupados, g.portais, g.urls_anuncios
+  FROM agrupados a
+  JOIN grupos g USING (grupo_anuncio)
+  WHERE a.ordem_no_grupo = 1
 ),
 
 regiao AS (
@@ -265,6 +336,9 @@ SELECT
   anunciante,
   fonte,
   url_anuncio,
+  qtd_anuncios_agrupados,
+  portais,
+  urls_anuncios,
   imagem_principal_url,
   imagens_urls,
   qtd_imagens,

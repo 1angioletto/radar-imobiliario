@@ -46,7 +46,7 @@ export default function AnalistaIA() {
   const { filtros, ativos, modulo } = useFiltros();
   const [msgs, setMsgs] = useState<Msg[]>([]);
   // conversa nova ao trocar de módulo: o contexto de dados é outro
-  useEffect(() => setMsgs([]), [modulo]);
+  useEffect(() => { setMsgs([]); }, [modulo]);
   const [texto, setTexto] = useState("");
   const fim = useRef<HTMLDivElement>(null);
 
@@ -56,7 +56,11 @@ export default function AnalistaIA() {
     onError: (e) => setMsgs((m) => [...m, { papel: "ia", texto: `⚠️ ${(e as Error).message}` }]),
   });
 
-  useEffect(() => fim.current?.scrollIntoView({ behavior: "smooth" }), [msgs, perguntar.isPending]);
+  // chaves: no Chrome novo o scrollIntoView devolve uma Promise, e o React
+  // trataria esse retorno como função de limpeza (quebrava a página)
+  useEffect(() => {
+    fim.current?.scrollIntoView({ behavior: "smooth" });
+  }, [msgs, perguntar.isPending]);
 
   const enviar = (p: string) => {
     const t = p.trim();

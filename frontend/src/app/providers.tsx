@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { useEffect, useState } from "react";
+import AvisoCookies from "@/components/AvisoCookies";
 import { AuthProvider } from "@/lib/auth";
 import { ErroApi } from "@/lib/api";
 import { capturarOrigem } from "@/lib/origem";
@@ -28,6 +29,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
       <QueryClientProvider client={client}>
         <NuqsAdapter>
           <AuthProvider>{children}</AuthProvider>
+          <AvisoCookies />
         </NuqsAdapter>
       </QueryClientProvider>
     </ThemeProvider>

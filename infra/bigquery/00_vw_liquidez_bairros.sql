@@ -9,7 +9,11 @@
 -- Também roda em DuckDB no modo local do backend (traduzido com sqlglot).
 --
 -- ── Métricas ─────────────────────────────────────────────────────────────────
--- estoque_ativo              anúncios no ar na última coleta
+-- Anúncios do mesmo imóvel (OLX + VivaReal, corretores diferentes) contam UMA
+-- vez — mesma regra de agrupamento da vw_oportunidades_web (bairro, área,
+-- quartos, banheiros, vagas e preço exato); a idade é a do anúncio mais antigo.
+--
+-- estoque_ativo              imóveis no ar na última coleta
 -- idade_mediana_estoque      há quantos dias, na mediana, os ativos estão no ar
 -- saidas_90d                 anúncios que saíram do ar (vendido/alugado ou
 --                            retirado) detectados nos últimos 90 dias, vistos
@@ -56,6 +60,11 @@ base AS (
     IF(data_publicacao IS NULL AND data_primeira_captura <= DATE_ADD(estreia_fonte, INTERVAL 7 DAY), NULL,
        COALESCE(data_publicacao, data_primeira_captura, data_coleta)) AS data_entrada,
     fonte,
+    preco_anunciado,
+    area_total_m2,
+    quartos,
+    banheiros,
+    vagas_garagem,
     data_publicacao,
     data_primeira_captura,
     data_ultima_captura,
@@ -72,6 +81,35 @@ base AS (
   LEFT JOIN estreias USING (fonte, finalidade, cidade, tipo_imovel)
   WHERE preco_anunciado > 0 AND cidade IS NOT NULL
   QUALIFY ROW_NUMBER() OVER (PARTITION BY id_imovel ORDER BY data_ultima_captura DESC) = 1
+),
+
+-- Mesmo imóvel em vários anúncios conta uma vez (ativos e saídas separados);
+-- fica a data de entrada mais antiga do grupo.
+agrupados AS (
+  SELECT
+    *,
+    MIN(data_entrada) OVER (PARTITION BY grupo_anuncio, ativo) AS data_entrada_grupo
+  FROM (
+    SELECT
+      *,
+      IF(bairro IS NULL OR IFNULL(area_total_m2, 0) <= 0, id_imovel, CONCAT(
+        finalidade, '|', cidade, '|', tipo_imovel, '|', LOWER(bairro), '|',
+        CAST(CAST(ROUND(area_total_m2) AS INT64) AS STRING), '|',
+        IFNULL(CAST(quartos AS STRING), ''), '|',
+        IFNULL(CAST(banheiros AS STRING), ''), '|',
+        IFNULL(CAST(vagas_garagem AS STRING), ''), '|',
+        CAST(CAST(ROUND(preco_anunciado) AS INT64) AS STRING)
+      )) AS grupo_anuncio
+    FROM base
+  ) b
+),
+
+imoveis AS (
+  SELECT * FROM agrupados
+  QUALIFY ROW_NUMBER() OVER (
+    PARTITION BY grupo_anuncio, ativo
+    ORDER BY IF(data_publicacao IS NULL, 1, 0), data_ultima_captura DESC, id_imovel
+  ) = 1
 ),
 
 -- "hoje" de cada mercado = data da última coleta (não a data do relógio):
@@ -128,13 +166,13 @@ eventos AS (
     -- dados velhos desativados agora). Re-anúncio (mesma chave ativa) não conta.
     NOT b.ativo AND ca.chave IS NULL
       AND DATE_DIFF(b.data_deteccao, b.data_ultima_captura, DAY) <= 7 AS saiu,
-    DATE_DIFF(m.data_ref, b.data_entrada, DAY) AS idade_dias,
+    DATE_DIFF(m.data_ref, b.data_entrada_grupo, DAY) AS idade_dias,
     -- sem data de publicação e visto uma única vez, o tempo até sair é
     -- desconhecido (não zero)
     IF(b.data_publicacao IS NULL AND b.data_primeira_captura = b.data_ultima_captura,
-       NULL, DATE_DIFF(b.data_ultima_captura, b.data_entrada, DAY)) AS dias_ate_sair,
+       NULL, DATE_DIFF(b.data_ultima_captura, b.data_entrada_grupo, DAY)) AS dias_ate_sair,
     b.data_deteccao >= DATE_SUB(m.data_ref, INTERVAL 90 DAY) AS na_janela
-  FROM base b
+  FROM imoveis b
   JOIN mercado m USING (finalidade, cidade, tipo_imovel)
   LEFT JOIN chaves_ativas ca
     ON ca.finalidade = b.finalidade AND ca.cidade = b.cidade

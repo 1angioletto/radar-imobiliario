@@ -55,3 +55,15 @@ def test_preco_normal_ignora_valores_sem_sentido():
     assert publico._preco_normal(1000, None) is None
     assert publico._preco_normal(1000, -5) is None
     assert publico._preco_normal(1000, 100) is None
+
+
+def test_cidades_publicas_com_slug(monkeypatch):
+    monkeypatch.setattr(get_settings(), "auth_obrigatorio", True)
+    _mock(monkeypatch, [])
+    r = TestClient(app).get("/api/publico/cidades")
+    assert r.status_code == 200
+    assert r.json() == [
+        {"cidade": "Boituva", "slug": "boituva"},
+        {"cidade": "Porto Feliz", "slug": "porto-feliz"},
+        {"cidade": "Tatuí", "slug": "tatui"},
+    ]

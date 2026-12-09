@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Foto from "@/components/imovel/Foto";
+import LinkCadastro from "@/components/vendas/LinkCadastro";
 import RodapeVendas from "@/components/vendas/RodapeVendas";
 import { moeda, num } from "@/lib/format";
 
@@ -144,9 +145,9 @@ export default async function AluguelNaCidade({ params }: Params) {
               O Radar compara cada aluguel de {nome} com o preço normal do bairro e mostra quais estão abaixo.
             </p>
           )}
-          <Link href={CADASTRO} className="mx-auto mt-8 flex h-12 w-fit items-center gap-2 rounded-xl bg-[#F78524] px-6 font-medium text-white shadow-lg shadow-[#F78524]/25 hover:bg-[#e2721a]">
+          <LinkCadastro href={CADASTRO} cidade={nome} className="mx-auto mt-8 flex h-12 w-fit items-center gap-2 rounded-xl bg-[#F78524] px-6 font-medium text-white shadow-lg shadow-[#F78524]/25 hover:bg-[#e2721a]">
             Ver todos grátis <ArrowRight size={18} />
-          </Link>
+          </LinkCadastro>
           <p className="mt-3 text-sm text-white/55">7 dias grátis · sem cartão · cadastro em 30 segundos</p>
         </div>
       </section>
@@ -160,14 +161,14 @@ export default async function AluguelNaCidade({ params }: Params) {
           </div>
 
           {escondidas > 0 && (
-            <Link href={CADASTRO} className="mt-5 flex flex-col items-center gap-3 rounded-3xl border border-dashed bg-surface-2 p-8 text-center hover:border-brand-strong sm:flex-row sm:text-left">
+            <LinkCadastro href={CADASTRO} cidade={nome} className="mt-5 flex flex-col items-center gap-3 rounded-3xl border border-dashed bg-surface-2 p-8 text-center hover:border-brand-strong sm:flex-row sm:text-left">
               <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand-strong dark:text-brand"><Lock size={22} /></span>
               <span className="flex-1">
                 <span className="block text-lg font-semibold">Mais {escondidas} oportunidades em {nome}</span>
                 <span className="block text-muted">Cadastre-se grátis para ver todas, com o link de cada anúncio e o mapa.</span>
               </span>
               <span className="flex items-center gap-1 font-medium text-brand-strong dark:text-brand">Ver todas <ArrowRight size={16} /></span>
-            </Link>
+            </LinkCadastro>
           )}
         </section>
       )}
@@ -188,9 +189,9 @@ export default async function AluguelNaCidade({ params }: Params) {
 
       <section className="px-5 py-14 text-center">
         <h2 className="mx-auto max-w-xl text-2xl font-semibold tracking-tight">Antes de assinar o contrato, veja se o aluguel está no preço certo.</h2>
-        <Link href={CADASTRO} className="mx-auto mt-6 flex h-12 w-fit items-center gap-2 rounded-xl bg-[#F78524] px-6 font-medium text-white hover:bg-[#e2721a]">
+        <LinkCadastro href={CADASTRO} cidade={nome} className="mx-auto mt-6 flex h-12 w-fit items-center gap-2 rounded-xl bg-[#F78524] px-6 font-medium text-white hover:bg-[#e2721a]">
           Testar 7 dias grátis <ArrowRight size={18} />
-        </Link>
+        </LinkCadastro>
         <p className="mt-3 text-sm text-muted">Sem cartão. Cancele quando quiser.</p>
       </section>
 

@@ -133,8 +133,8 @@ A service account do serviço `radar-api` precisa dos papéis **BigQuery Data Vi
 | `RADAR_DATASET` | `real_estate` | Dataset BigQuery |
 | `RADAR_VIEW_OPORTUNIDADES` | `vw_oportunidades_web` | View de oportunidades |
 | `RADAR_MART_BAIRROS` | `mart_bairros_inteligencia` | Mart de bairros |
-| `RADAR_VERTEX_LOCATION` | `us-central1` | Região Vertex AI |
-| `RADAR_VERTEX_MODEL` | `gemini-2.5-flash` | Modelo principal |
+| `RADAR_VERTEX_LOCATION` | `global` | Região Vertex AI (os Gemini 3.x só existem em `global`) |
+| `RADAR_VERTEX_MODEL` | `gemini-3.5-flash` | Modelo principal |
 | `RADAR_CORS_ORIGINS` | `http://localhost:3000` | Origens permitidas (separadas por vírgula) |
 | `RADAR_CACHE_TTL_SECONDS` | `3600` | TTL do cache de queries |
 | `RADAR_WARMUP_HABILITADO` | `true` | Pré-aquece e renova o cache em background |

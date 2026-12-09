@@ -21,9 +21,11 @@ class Settings(BaseSettings):
     mart_bairros: str = "mart_bairros_inteligencia"
     view_liquidez: str = "vw_liquidez_bairros"
 
-    vertex_location: str = "us-central1"
-    vertex_model: str = "gemini-2.5-flash"
-    vertex_fallback_models: str = "gemini-2.0-flash-001,gemini-2.0-flash-lite-001"
+    # Os Gemini 3.x só respondem no endpoint "global" do Vertex AI
+    # (o 2.5 e o 2.0 foram desligados e davam 404 em us-central1).
+    vertex_location: str = "global"
+    vertex_model: str = "gemini-3.5-flash"
+    vertex_fallback_models: str = "gemini-3.1-flash-lite,gemini-3-flash-preview"
 
     cors_origins: str = "http://localhost:3000"
     preco_minimo_venda: int = 30000
@@ -40,7 +42,13 @@ class Settings(BaseSettings):
     # dias para pagar uma cobrança avulsa (Pix/boleto/cartão na página do Asaas)
     asaas_dias_vencimento: int = 3
 
-    @field_validator("asaas_url", "asaas_api_key", "asaas_webhook_token")
+    # API de Conversões da Meta. Sem token, nada é enviado. O token vem do Secret Manager.
+    meta_pixel_id: str = "1642581727892901"
+    meta_capi_token: str = ""
+    meta_api_versao: str = "v23.0"
+    meta_capi_test_code: str = ""  # código de teste do Gerenciador de Eventos (só para validar)
+
+    @field_validator("asaas_url", "asaas_api_key", "asaas_webhook_token", "meta_capi_token", "meta_capi_test_code")
     @classmethod
     def _sem_espacos(cls, v: str) -> str:
         # segredo colado no console costuma vir com quebra de linha no fim
